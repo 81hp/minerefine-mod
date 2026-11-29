@@ -1,10 +1,12 @@
 package minerefinehud.client;
 
+import minerefinehud.boss.BossIndex;
 import minerefinehud.shop.ShopItemParser;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 
 import java.util.List;
+import java.util.Set;
 import java.util.function.BiFunction;
 import java.util.function.BooleanSupplier;
 
@@ -78,6 +80,17 @@ public final class BossIndexPoller extends MenuPoller {
     @Override
     boolean read(List<ShopItemParser.ItemView> items, long now) {
         return Boolean.TRUE.equals(reader.apply(items, now));
+    }
+
+    /** The index runs over pages ("Next Page →", "Page 2/2"): every check reads them all. */
+    @Override
+    int page(List<String> titles, List<List<String>> lores) {
+        return BossIndex.currentPage(BossIndex.arrows(titles, lores));
+    }
+
+    @Override
+    int pageSlot(List<String> titles, List<List<String>> lores, Set<Integer> read, int home) {
+        return BossIndex.slotToward(BossIndex.arrows(titles, lores), read, home);
     }
 
     /** A screen the player has open held bosses: remember its title as the index's. */

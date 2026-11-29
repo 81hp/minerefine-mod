@@ -36,6 +36,7 @@ import minerefinehud.mine.MiningBlocks;
 import minerefinehud.mine.ResourcePickups;
 import minerefinehud.progress.ActionBarReader;
 import minerefinehud.progress.FragmentCounts;
+import minerefinehud.progress.InventoryResources;
 import minerefinehud.progress.MineCosts;
 import minerefinehud.progress.ProgressPlanner;
 import minerefinehud.progress.ProgressSlot;
@@ -109,6 +110,9 @@ public final class MinerefineHudClient implements ClientModInitializer {
     /** Resource items gained, which name the mine being mined outright. */
     private final ResourcePickups resourcePickups = new ResourcePickups();
     private final FragmentCounts fragmentCounts = new FragmentCounts();
+    /** The resources carried, counted from the stacks: the balance every bar shows. */
+    private final InventoryResources carriedResources = new InventoryResources();
+    private long lastCarriedScan;
     private final minerefinehud.mine.MobDrops mobDrops = new minerefinehud.mine.MobDrops();
     private Optional<String> lastPickup = Optional.empty();
     private long lastPickupAt;
@@ -116,8 +120,6 @@ public final class MinerefineHudClient implements ClientModInitializer {
     private Optional<String> lastPickupSprite = Optional.empty();
     /** Where the player stood for the last pickup. */
     private Optional<MineSpots.Spot> lastPickupSpot = Optional.empty();
-    /** What the last mining total replaced, so it can be put back if a pickup proves it misfiled. */
-    private Optional<ResourceBalances.Reading> balanceBeforeLastReading = Optional.empty();
     private long lastActionBarAt;
 
     /**
@@ -133,6 +135,8 @@ public final class MinerefineHudClient implements ClientModInitializer {
     private static final long SAME_BLOCK_MS = 3_000L;
     /** When a vault, chest or the inventory was last open: what came in then was not mined. */
     private long lastContainerAt;
+    /** The same for a server menu only, a shop or a vault, not the player's own inventory. */
+    private long lastShopMenuAt;
 
     private final ResourceBalances balances = new ResourceBalances();
 
@@ -168,6 +172,7 @@ public final class MinerefineHudClient implements ClientModInitializer {
         configFile = dir.resolve("config.json");
         unrecognisedFile = dir.resolve("unrecognised-shop-items.txt");
 
+        testInstance = this;
         ConfigReset.applyAtLaunch(dir);
         config = ModConfig.load(configFile);
         config.save(configFile);
@@ -391,7 +396,6 @@ public final class MinerefineHudClient implements ClientModInitializer {
 
         // What was being mined or shopped a moment ago may be a forgotten mine's: it is learned again.
         lastMinedMine = Optional.empty();
-        balanceBeforeLastReading = Optional.empty();
         lastActionBarCurrency = Optional.empty();
         if (lastShopMine.filter(m -> mine.isEmpty() ? MineDetector.inSphinxValley(m)
                 : m.equalsIgnoreCase(mine.get())).isPresent()) {
@@ -584,6 +588,11 @@ public final class MinerefineHudClient implements ClientModInitializer {
             resourcePickups.reset();
             mobDrops.reset();
             fragmentCounts.reset();
+            carriedResources.reset();
+            lastCarriedScan = 0L;
+            // A warp menu on the server before is not a shop on this one.
+            lastContainerAt = 0L;
+            lastShopMenuAt = 0L;
             AutoCommands.onJoin();
             reforger.onJoin();
             bossIndex.onJoin();
@@ -599,6 +608,10 @@ public final class MinerefineHudClient implements ClientModInitializer {
             bossStore.save(bossTracker);
             priceStore.save(prices);
             saveBalances();
+            // The next server's inventory is not this one's: until it is counted, the bars keep
+            // what this one held.
+            balances.clearCarried();
+            carriedResources.reset();
         });
     }
 
@@ -724,8 +737,12 @@ public final class MinerefineHudClient implements ClientModInitializer {
 
             // A price that moved is worth saying out loud: it usually means a balance patch, and
             // silently swapping the number would leave the player trusting a figure they never
-            // saw change.
+            // saw change. Off by default since a balance patch says so twenty lines at a time; the
+            // changes are drained either way, so turning it on never floods chat with old ones.
             for (PriceLedger.PriceChange change : prices.drainChanges()) {
+                if (!config.priceChangeChat) {
+                    continue;
+                }
                 Compat.chat(client, Component.literal(
                         "[MineRefine] " + change.mine() + " " + change.gear() + " "
                         + minerefinehud.shop.RomanNumerals.toRoman(change.level())
@@ -1258,12 +1275,10 @@ public final class MinerefineHudClient implements ClientModInitializer {
         extras.onXp(text, r.amount(), now);
         lastActionBarReading = reading;
         lastActionBarCurrency = currency;
-        balanceBeforeLastReading = currency.flatMap(balances::get);
-        currency.ifPresent(c -> {
-            balances.update(c, r.amount(), now);
-            lastProgressCheck = 0L;
-            extras.onBalance(c, r.amount(), now);
-        });
+        // The total is only used for mining per hour. Balances are counted from the inventory,
+        // exactly and for every resource at once; filed from here, a total taken for the wrong
+        // mine's showed on that mine's bar.
+        currency.ifPresent(c -> extras.onBalance(c, r.amount(), now));
     }
 
     /** Further than this from where the last resource was picked up, and it may be another mine. */
@@ -1344,14 +1359,44 @@ public final class MinerefineHudClient implements ClientModInitializer {
                 return;
             }
             long now = System.currentTimeMillis();
-            if (Compat.screen(client) instanceof net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<?>) {
+            var screenNow = Compat.screen(client);
+            if (screenNow instanceof net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<?>) {
                 lastContainerAt = now;
+                // The player's own inventory is no shop: pressing E in a hub is not a purchase.
+                if (!(screenNow instanceof net.minecraft.client.gui.screens.inventory.InventoryScreen)
+                        && !(screenNow instanceof net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen)) {
+                    lastShopMenuAt = now;
+                }
+            }
+            // Twice as often as the plan: a drop is only taken once a second scan shows it too
+            // (see InventoryResources.observe), so a purchase shows within half a second.
+            List<ResourcePickups.Item> items = null;
+            if (now - lastCarriedScan >= 250L) {
+                lastCarriedScan = now;
+                var catalog = catalogSource.catalog();
+                items = inventoryItems(client);
+                List<List<String>> resources = resourceCurrencies(catalog);
+                // No resource at all is only believed just after a menu on this server, a shop
+                // where the last of it was spent; see InventoryResources.observe.
+                boolean shopJustOpen = lastShopMenuAt > 0L && now - lastShopMenuAt <= 5_000L;
+                Optional<java.util.Map<String, Long>> settledNow = carriedResources.observe(
+                        withOffhandAndCursor(client, items), catalog, resourceNames(catalog), shopJustOpen);
+                if (settledNow.isPresent()
+                        // Also when only the catalog changed: a mine added to it reads 0 from then on.
+                        || (resources != resourceCurrenciesApplied && carriedResources.hasSettled()
+                                && !carriedResources.settled().isEmpty())) {
+                    balances.setCarried(settledNow.orElse(carriedResources.settled()), resources, now);
+                    resourceCurrenciesApplied = resources;
+                    lastProgressCheck = 0L;
+                }
             }
             if (now - lastProgressCheck < 500L) {
                 return;
             }
             lastProgressCheck = now;
-            List<ResourcePickups.Item> items = inventoryItems(client);
+            if (items == null) {
+                items = inventoryItems(client);
+            }
             fragmentCounts.observe(items).forEach((currency, count) -> balances.update(currency, count, now));
             scanPickups(items, now);
             progressViews = planAllProgress();
@@ -1389,20 +1434,8 @@ public final class MinerefineHudClient implements ClientModInitializer {
                 m -> here.map(h -> mineSpots.outOfArea(m, h, catalog)).orElse(false))) {
             saveLearnedBlocks();
         }
-        // The total on screen is this resource's. If the icon filed it under another mine, put
-        // that mine's balance back and file it here, or that mine's bar shows this one's total.
-        boolean misfiled = lastActionBarCurrency
-                .filter(c -> !catalog.serverName(c).equalsIgnoreCase(catalog.serverName(resource)))
-                .isPresent();
-        if (misfiled) {
-            balances.restore(lastActionBarCurrency.get(), balanceBeforeLastReading);
-        }
-        if (misfiled || lastActionBarCurrency.isEmpty()) {
-            balances.update(resource, r.amount(), lastActionBarAt);
-            lastActionBarCurrency = gained;
-            balanceBeforeLastReading = Optional.empty();
-            lastProgressCheck = 0L;
-        }
+        // The total on screen is this resource's, whatever the icon said.
+        lastActionBarCurrency = gained;
     }
 
 
@@ -1428,6 +1461,76 @@ public final class MinerefineHudClient implements ClientModInitializer {
         if (here.map(h -> mineSpots.record(resource, h, catalog)).orElse(false)) {
             config.mineSpots = new java.util.LinkedHashMap<>(mineSpots.export());
             config.save(configFile);
+        }
+    }
+
+    /**
+     * Every mine's resource by the names a balance may be asked for: the catalog's and the
+     * server's spelling, and the Sift's and Sphinx Valley's, which the catalog does not list.
+     * Each has 0 when none is carried. Kept until the catalog changes.
+     */
+    private List<List<String>> resourceCurrencies(minerefinehud.mine.MineCatalog catalog) {
+        if (catalog != resourceCurrenciesFor) {
+            List<List<String>> groups = new java.util.ArrayList<>();
+            java.util.Set<String> names = new java.util.HashSet<>();
+            for (Mine m : catalog.mines()) {
+                groups.add(List.of(m.name(), catalog.serverName(m.name())));
+            }
+            minerefinehud.job.JobWorlds.AREAS.values().forEach(groups::addAll);
+            groups.forEach(g -> g.forEach(n -> names.add(n.toLowerCase(java.util.Locale.ROOT).replaceAll("\\s+", " ").trim())));
+            resourceCurrenciesFor = catalog;
+            resourceCurrenciesCache = List.copyOf(groups);
+            resourceNamesCache = java.util.Set.copyOf(names);
+        }
+        return resourceCurrenciesCache;
+    }
+
+    /** The same names in one set, lower case, for telling a plain resource item from anything else. */
+    private java.util.Set<String> resourceNames(minerefinehud.mine.MineCatalog catalog) {
+        resourceCurrencies(catalog);
+        return resourceNamesCache;
+    }
+
+    /** For the game test, on the client thread: the balance a bar paid in this currency shows. */
+    public static java.util.OptionalLong balanceForTest(String currency) {
+        MinerefineHudClient mod = testInstance;
+        if (mod == null) {
+            return java.util.OptionalLong.empty();
+        }
+        return mod.balances.get(currency).map(r -> java.util.OptionalLong.of(r.amount()))
+                .orElse(java.util.OptionalLong.empty());
+    }
+
+    private static volatile MinerefineHudClient testInstance;
+
+    private minerefinehud.mine.MineCatalog resourceCurrenciesFor;
+    private List<List<String>> resourceCurrenciesCache = List.of();
+    private java.util.Set<String> resourceNamesCache = java.util.Set.of();
+    /** The resource names the balances were last told about, to tell them again when they change. */
+    private List<List<String>> resourceCurrenciesApplied;
+
+    /**
+     * What the resource count covers: the inventory and hotbar, the off hand, and a stack held on
+     * the cursor while a menu is open, so moving a stack does not empty a bar for a moment.
+     */
+    private static List<ResourcePickups.Item> withOffhandAndCursor(Minecraft client, List<ResourcePickups.Item> inventory) {
+        List<ResourcePickups.Item> out = new java.util.ArrayList<>(inventory);
+        try {
+            if (client != null && client.player != null) {
+                addItem(out, client.player.getOffhandItem());
+                if (client.player.containerMenu != null) {
+                    addItem(out, client.player.containerMenu.getCarried());
+                }
+            }
+        } catch (Exception | NoSuchMethodError | NoClassDefFoundError ignored) {
+            // A mapping mismatch should cost the off hand, not the client.
+        }
+        return out;
+    }
+
+    private static void addItem(List<ResourcePickups.Item> out, ItemStack stack) {
+        if (stack != null && !stack.isEmpty()) {
+            out.add(new ResourcePickups.Item(stack.getHoverName().getString(), ShopScanner.lore(stack), stack.getCount()));
         }
     }
 
@@ -1605,10 +1708,15 @@ public final class MinerefineHudClient implements ClientModInitializer {
         for (String line : recentActionBars) {
             out.add("   | " + revealHidden(line));
         }
-        out.add(" action bar balance: " + lastActionBarReading
+        out.add(" action bar total: " + lastActionBarReading
                 .map(r -> minerefinehud.hud.Formatting.blocks(r.amount())
                         + " of " + lastActionBarCurrency.orElse("unknown resource"))
                 .orElse("none read yet, mine a few blocks"));
+        java.util.Map<String, Long> carriedNow = carriedResources.settled();
+        out.add(" carried, the bars' balances: " + (carriedNow.isEmpty() ? "none counted yet"
+                : carriedNow.entrySet().stream()
+                        .map(e -> e.getKey() + " " + String.format(java.util.Locale.ROOT, "%,d", e.getValue()))
+                        .collect(java.util.stream.Collectors.joining(", "))));
         out.add(" mining: " + lastActionBarReading.map(r -> r.sprite() + " -> "
                 + miningBlocks.lookup(r.sprite(), catalogSource.catalog())
                         .map(m -> m.mine() + (m.how() != MiningBlocks.How.LEARNED ? " (by name)"
@@ -1668,7 +1776,7 @@ public final class MinerefineHudClient implements ClientModInitializer {
                 : bossWorlds.export().toString()));
         out.addAll(reforger.debug(System.currentTimeMillis()));
         out.add(" boss index check: " + (config.bossIndexAuto ? "every " + minerefinehud.boss.Interval.format(
-                bossIndex.intervalMs()) : "off") + ", menus read " + BossIndexPoller.readCount()
+                bossIndex.intervalMs()) : "off") + ", index readings " + BossIndexPoller.readCount()
                 + ", title " + (config.bossIndexTitle.isBlank() ? "not learned yet" : "'" + config.bossIndexTitle + "'")
                 + ", watching " + (config.watchedBosses.isEmpty() ? "this dimension" : config.watchedBosses));
         out.add(" own commands: " + AutoCommands.describe(System.currentTimeMillis()));

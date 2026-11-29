@@ -44,7 +44,7 @@ public abstract class ContainerPacketMixin {
     @Inject(method = "handleContainerContent", at = @At("HEAD"), cancellable = true, require = 0)
     private void minerefine$content(ClientboundContainerSetContentPacket packet, CallbackInfo ci) {
         try {
-            if (minerefine$onGameThread() && MenuPoller.onContent(packet.containerId(), packet.items())) {
+            if (minerefine$onGameThread() && MenuPoller.onContent(packet.containerId(), packet.stateId(), packet.items())) {
                 ci.cancel();
             }
         } catch (Exception ignored) {
@@ -55,7 +55,23 @@ public abstract class ContainerPacketMixin {
     private void minerefine$slot(ClientboundContainerSetSlotPacket packet, CallbackInfo ci) {
         try {
             if (minerefine$onGameThread()
-                    && MenuPoller.onSlot(packet.getContainerId(), packet.getSlot(), packet.getItem())) {
+                    && MenuPoller.onSlot(packet.getContainerId(), packet.getStateId(), packet.getSlot(), packet.getItem())) {
+                ci.cancel();
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    /**
+     * The item on the cursor. A hidden page click can make the server send one for the hidden
+     * menu (the arrow picked up, or put back); the client would put it on the player's own
+     * inventory cursor instead, as a ghost item.
+     */
+    @Inject(method = "handleSetCursorItem", at = @At("HEAD"), cancellable = true, require = 0)
+    private void minerefine$cursor(net.minecraft.network.protocol.game.ClientboundSetCursorItemPacket packet,
+                                   CallbackInfo ci) {
+        try {
+            if (minerefine$onGameThread() && MenuPoller.pagingHidden()) {
                 ci.cancel();
             }
         } catch (Exception ignored) {

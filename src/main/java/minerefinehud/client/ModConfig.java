@@ -215,6 +215,8 @@ public final class ModConfig {
     public boolean showMineTotal = true;
     /** The "Shovel IV/VI, Next: ..." block for the item in hand. */
     public boolean showHeldUpgrade = true;
+    /** "[MineRefine] Hieroglyph helmet III: 110.9B -> 104.5B" in chat when a shop price moves. */
+    public boolean priceChangeChat = false;
 
     public boolean showBossUpTimers = true;
     public boolean showBossLearning = true;

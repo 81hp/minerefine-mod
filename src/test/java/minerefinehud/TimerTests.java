@@ -20,6 +20,7 @@ public final class TimerTests {
         reforger();
         reforgerRow();
         bossIndexIsRead();
+        bossIndexPages();
         bossIndexIntervalsAndWatchList();
         bossIndexFixesTimers();
         indexUpBosses();
@@ -103,6 +104,134 @@ public final class TimerTests {
         check("a shop item is no boss", BossIndex.entry("Pumpkin Helmet", List.of("",
                 " Protection: +1,500‌⛨", " Fortune: +200‌☘", "", "Cost:", "➼ 250 🍬 Candy ❌",
                 "", "1/1 Lifetime Stock", "", "You cannot afford this.")).isEmpty());
+    }
+
+    /** A 54-slot menu with these items; every other slot empty (a null title). */
+    private static List<List<?>> menu(Object... slotTitleLore) {
+        List<String> titles = new java.util.ArrayList<>(java.util.Collections.nCopies(54, (String) null));
+        List<List<String>> lores = new java.util.ArrayList<>(java.util.Collections.nCopies(54, List.<String>of()));
+        for (int i = 0; i < slotTitleLore.length; i += 3) {
+            int slot = (Integer) slotTitleLore[i];
+            titles.set(slot, (String) slotTitleLore[i + 1]);
+            @SuppressWarnings("unchecked")
+            List<String> lore = (List<String>) slotTitleLore[i + 2];
+            lores.set(slot, lore);
+        }
+        return List.of(titles, lores);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<BossIndex.Arrow> arrowsOf(List<List<?>> menu) {
+        return BossIndex.arrows((List<String>) menu.get(0), (List<List<String>>) menu.get(1));
+    }
+
+    private static void bossIndexPages() {
+        // Real arrows, from screenshots of the index (Nov 2026): the lore is the page it goes to.
+        List<String> anubisLore = List.of("Health: 750,000❤", "Total Loot", "★ Threshold at 10% damage dealt", "⌚ 1m 5s");
+        var page1 = menu(10, "« Zeus »", List.of("Total Loot", "SPAWNED! (43.86% HP)"),
+                53, "§eNext Page →", List.of("§fPage 2/2"));
+        var page2 = menu(11, "« Anubis »", anubisLore,
+                12, "« The Sphinx »", List.of("Total Loot", "SPAWNED! (12.5% HP)"),
+                45, "§e← Previous Page", List.of("§fPage 1/2"));
+
+        List<BossIndex.Arrow> a1 = arrowsOf(page1);
+        eq("page 1 has one arrow", 1, a1.size());
+        eq("next arrow slot", 53, a1.get(0).slot());
+        check("next is next", a1.get(0).next());
+        eq("on page 1", 1, BossIndex.currentPage(a1));
+        eq("page 1 clicks next", 53, BossIndex.slotToward(a1, java.util.Set.of(1)));
+
+        List<BossIndex.Arrow> a2 = arrowsOf(page2);
+        eq("on page 2", 2, BossIndex.currentPage(a2));
+        eq("page 2 after page 1: done", -1, BossIndex.slotToward(a2, java.util.Set.of(1, 2)));
+        // The server reopens the index on the page last looked at: page 1 must still be read.
+        eq("opened on page 2: back to page 1", 45, BossIndex.slotToward(a2, java.util.Set.of(2)));
+        eq("page 1 after page 2: done", -1, BossIndex.slotToward(a1, java.util.Set.of(2, 1)));
+
+        // The arrows are no bosses, and the page's bosses still read.
+        check("arrow is no boss", BossIndex.entry("§eNext Page →", List.of("§fPage 2/2")).isEmpty());
+        eq("anubis on page 2", 65_000L, BossIndex.entry("« Anubis »", anubisLore)
+                .map(BossIndex.Entry::respawnMs).orElse(-5L));
+
+        // One page only, or no arrows at all: nothing to click.
+        var single = menu(10, "« Zeus »", List.of("Total Loot", "SPAWNED!"));
+        eq("single page is page 1", 1, BossIndex.currentPage(arrowsOf(single)));
+        eq("single page clicks nothing", -1, BossIndex.slotToward(arrowsOf(single), java.util.Set.of(1)));
+
+        // Three pages, opened in the middle: forward first, then back through the read page.
+        var mid = menu(45, "← Previous Page", List.of("Page 1/3"), 53, "Next Page →", List.of("Page 3/3"));
+        var last = menu(45, "← Previous Page", List.of("Page 2/3"));
+        var first = menu(53, "Next Page →", List.of("Page 2/3"));
+        eq("middle page", 2, BossIndex.currentPage(arrowsOf(mid)));
+        eq("middle: next first", 53, BossIndex.slotToward(arrowsOf(mid), java.util.Set.of(2)));
+        eq("last page", 3, BossIndex.currentPage(arrowsOf(last)));
+        eq("last: back toward page 1", 45, BossIndex.slotToward(arrowsOf(last), java.util.Set.of(2, 3)));
+        eq("middle again: on to page 1", 45, BossIndex.slotToward(arrowsOf(mid), java.util.Set.of(2, 3)));
+        eq("all three read", -1, BossIndex.slotToward(arrowsOf(first), java.util.Set.of(1, 2, 3)));
+
+        // Every page read: back to the page the check started on, so the player's own /bossindex
+        // opens where they left it.
+        eq("started on 1, at 2: back to 1", 45, BossIndex.slotToward(a2, java.util.Set.of(1, 2), 1));
+        eq("started on 1, back at 1: done", -1, BossIndex.slotToward(a1, java.util.Set.of(1, 2), 1));
+        eq("started on 2, at 1: back to 2", 53, BossIndex.slotToward(a1, java.util.Set.of(2, 1), 2));
+        eq("started on 2, back at 2: done", -1, BossIndex.slotToward(a2, java.util.Set.of(2, 1), 2));
+        eq("unread first, home after", 53, BossIndex.slotToward(a1, java.util.Set.of(1), 1));
+        eq("no home: stays", -1, BossIndex.slotToward(a2, java.util.Set.of(1, 2), 0));
+        eq("single page, home: nothing", -1, BossIndex.slotToward(arrowsOf(single), java.util.Set.of(1), 1));
+        // Four pages, opened on page 2: 2 3 4 3 2 1 2, within the click limit of 12.
+        var p1of4 = menu(53, "Next Page →", List.of("Page 2/4"));
+        var p2of4 = menu(45, "← Previous Page", List.of("Page 1/4"), 53, "Next Page →", List.of("Page 3/4"));
+        var p3of4 = menu(45, "← Previous Page", List.of("Page 2/4"), 53, "Next Page →", List.of("Page 4/4"));
+        var p4of4 = menu(45, "← Previous Page", List.of("Page 3/4"));
+        List<List<List<?>>> pages4 = List.of(p1of4, p2of4, p3of4, p4of4);
+        java.util.Set<Integer> seen = new java.util.HashSet<>();
+        int at = 2;
+        int clicks = 0;
+        for (; clicks < 12; clicks++) {
+            seen.add(at);
+            int slot = BossIndex.slotToward(arrowsOf(pages4.get(at - 1)), seen, 2);
+            if (slot < 0) {
+                break;
+            }
+            at += slot == 53 ? 1 : -1;
+        }
+        eq("four pages: all read", 4, seen.size());
+        eq("four pages: ends at home", 2, at);
+        eq("four pages: six clicks", 6, clicks);
+
+        // A menu reading older than a kill or spawn heard in chat must not undo it.
+        BossTracker t = new BossTracker();
+        t.onSpawned("Anubis", 1_000_000L);
+        t.onSlain("Anubis", 1_100_000L);
+        check("older SPAWNED! after a heard kill changes nothing", !t.onIndexAlive("Anubis", 1_099_850L));
+        eq("still dead", BossTracker.Status.DEAD, t.view("Anubis", 1_100_100L).get().status());
+        t.onSpawned("Anubis", 1_220_000L);
+        check("interval still learned", t.view("Anubis", 1_220_000L).get().intervalMs().isPresent());
+        check("older countdown after a heard spawn changes nothing", !t.onIndexRespawnIn("Anubis", 1_000L, 1_219_850L));
+        eq("still up", BossTracker.Status.ALIVE, t.view("Anubis", 1_220_100L).get().status());
+        // A kill saved with a clock far ahead (another PC): the index still corrects it.
+        BossTracker skew = new BossTracker();
+        skew.onSlain("Zeus", 9_000_000L);
+        check("far-future kill does not block the index", skew.onIndexAlive("Zeus", 1_000_000L));
+        // A countdown longer than the learned interval puts no kill in the future.
+        BossTracker longer = new BossTracker();
+        longer.onSlain("Zeus", 0L);
+        longer.onSpawned("Zeus", 120_000L);
+        // 20 s longer than the 120 s learned: without the cap the kill would be guessed 20 s ahead,
+        // within the "heard after the reading" window, and the next SPAWNED! dropped.
+        check("long timer taken", longer.onIndexRespawnIn("Zeus", 140_000L, 200_000L));
+        check("kill not in the future", longer.view("Zeus", 200_000L).get().sinceEventMs() >= 0L);
+        check("then SPAWNED! is still taken", longer.onIndexAlive("Zeus", 210_000L));
+        // A newer reading still counts.
+        check("newer countdown is taken", t.onIndexRespawnIn("Anubis", 100_000L, 1_400_000L));
+        eq("now dead", BossTracker.Status.DEAD, t.view("Anubis", 1_400_000L).get().status());
+
+        // Look-alikes that are no arrows.
+        check("no page lore", BossIndex.arrow(0, "Next Page →", List.of("Click me")).isEmpty());
+        check("page 0 is no page", BossIndex.arrow(0, "Next Page →", List.of("Page 0/2")).isEmpty());
+        check("page past the end", BossIndex.arrow(0, "Next Page →", List.of("Page 3/2")).isEmpty());
+        check("a boss named page", BossIndex.arrow(0, "« Pager »", List.of("Page 2/2")).isEmpty());
+        check("null lore", BossIndex.arrow(0, "Next Page →", null).isEmpty());
     }
 
     private static void bossIndexIntervalsAndWatchList() {

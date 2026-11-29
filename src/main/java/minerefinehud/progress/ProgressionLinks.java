@@ -43,12 +43,49 @@ public final class ProgressionLinks {
         return old == null || !normalise(old.previousMine()).equals(normalise(fresh.previousMine()));
     }
 
+    /**
+     * The four armour pieces move through the same mines: in all 150 mines learned in game they
+     * never disagreed. A shop visit can still leave one piece's link unread (Hieroglyph boots,
+     * Bluzon chestplate), and that piece then had nowhere to go once maxed: a maxed Palm set was
+     * dropped from the Armor set bar while the Hieroglyph helmet bought next to it was counted.
+     * So a piece without its own link takes another piece's. Its own link always wins.
+     */
+    private static final java.util.List<String> ARMOR = java.util.List.of("helmet", "chestplate", "leggings", "boots");
+
     public Optional<String> previous(String mine, String gear) {
-        return Optional.ofNullable(links.get(key(gear, mine))).map(Link::previousMine);
+        Optional<String> own = ownPrevious(mine, gear);
+        if (own.isPresent() || !ARMOR.contains(normalise(gear))) {
+            return own;
+        }
+        for (String piece : ARMOR) {
+            Optional<String> other = ownPrevious(mine, piece);
+            if (other.isPresent()) {
+                return other;
+            }
+        }
+        return Optional.empty();
     }
 
     /** The mine whose item of this kind requires this mine's, if one has been seen. */
     public Optional<String> next(String mine, String gear) {
+        Optional<String> own = ownNext(mine, gear);
+        if (own.isPresent() || !ARMOR.contains(normalise(gear))) {
+            return own;
+        }
+        for (String piece : ARMOR) {
+            Optional<String> other = ownNext(mine, piece);
+            if (other.isPresent()) {
+                return other;
+            }
+        }
+        return Optional.empty();
+    }
+
+    private Optional<String> ownPrevious(String mine, String gear) {
+        return Optional.ofNullable(links.get(key(gear, mine))).map(Link::previousMine);
+    }
+
+    private Optional<String> ownNext(String mine, String gear) {
         String g = normalise(gear);
         String m = normalise(mine);
         for (Link link : links.values()) {

@@ -67,8 +67,11 @@ public final class ProgressTests {
         newAreaWithoutSpreadsheet();
         barCanTrackEverythingLeftToMax();
         mineTotalProgressBar();
+        carriedResourcesCountExactly();
+        carriedResourcesSettleAndOverride();
         totalMinusBought();
         armorSetBar();
+        armorSetWithOnePieceLinked();
         bossArmorSetBar();
         pickaxeSwapsAtToolMines();
         toolMinesWithoutBundledItems();
@@ -1197,6 +1200,56 @@ public final class ProgressTests {
     }
 
     /** The cost of the piece bars that are at {@code mine}, as the set should add them up. */
+    /**
+     * Seen in game (Nov 2026): Palm III armour worn, the Hieroglyph helmet just bought, and the
+     * shop had taught "Hieroglyph helmet requires Palm" but not the other three pieces. Palm and
+     * Hieroglyph are in no spreadsheet, so the maxed Palm pieces had nowhere to go and the Armor
+     * set bar showed the helmet alone: "Hieroglyph Armor set II-III 161.35b/181.65b".
+     */
+    private static void armorSetWithOnePieceLinked() {
+        ProgressionLinks links = new ProgressionLinks();
+        links.learn("Hieroglyph", "helmet", "Palm");
+        PriceLedger ledger = new PriceLedger();
+        long[] tiers = { 52_730_000_000L, 77_150_000_000L, 104_500_000_000L };
+        for (ProgressSlot piece : ProgressSlot.ARMOR_PIECES) {
+            String gear = piece.gear();
+            ledger.learnTierCount("Palm", gear, 3, 1L);
+            ledger.learnTierCount("Hieroglyph", gear, 3, 1L);
+            for (int t = 1; t <= 3; t++) {
+                ledger.seed("Hieroglyph", gear, t, tiers[t - 1], "Hieroglyph");
+            }
+        }
+        ResourceBalances balances = new ResourceBalances();
+        balances.update("Hieroglyph", 161_350_000_000L, 1L);
+        List<GearRef> worn = List.of(new GearRef("Hieroglyph", "helmet", 1),
+                new GearRef("Palm", "chestplate", 3), new GearRef("Palm", "leggings", 3),
+                new GearRef("Palm", "boots", 3));
+
+        long helmetLeft = tiers[1] + tiers[2];
+        long pieceWhole = tiers[0] + tiers[1] + tiers[2];
+        var set = ProgressPlanner.plan(ProgressSlot.ARMOR_SET, worn, CATALOG, links, Optional.empty(), ledger,
+                balances, ProgressPlanner.Goal.TO_MAX);
+        eq("maxed Palm pieces count at Hieroglyph too", helmetLeft + 3 * pieceWhole, set.cost().orElse(-1L));
+        eq("the set is Hieroglyph's", "Hieroglyph", set.mine());
+        eq("from tier I, the pieces not bought yet", 1, set.targetLevel());
+        for (ProgressSlot piece : List.of(ProgressSlot.CHESTPLATE, ProgressSlot.LEGGINGS, ProgressSlot.BOOTS)) {
+            var v = ProgressPlanner.plan(piece, worn, CATALOG, links, Optional.empty(), ledger, balances,
+                    ProgressPlanner.Goal.TO_MAX);
+            eq("maxed Palm " + piece.gear() + " moves on to Hieroglyph", "Hieroglyph", v.mine());
+        }
+
+        // A piece's own link still wins over another piece's.
+        links.learn("Quarry", "boots", "Palm");
+        eq("own link first", Optional.of("Quarry"), links.next("Palm", "boots"));
+        eq("borrowed for a piece without one", Optional.of("Hieroglyph"), links.next("Palm", "leggings"));
+        eq("borrowed backwards too", Optional.of("Palm"), links.previous("Hieroglyph", "boots"));
+        yes("tools never borrow from armour", links.next("Palm", "pickaxe").isEmpty());
+        yes("nor swords", links.previous("Hieroglyph", "sword").isEmpty());
+        ProgressionLinks restored = new ProgressionLinks();
+        restored.importAll(links.export());
+        eq("borrowing is not saved as a link", 2, restored.size());
+    }
+
     private static long pieceSum(List<GearRef> owned, MineCatalog catalog, ProgressionLinks links,
                                  Optional<Mine> at, PriceLedger ledger, ResourceBalances balances,
                                  ProgressPlanner.Goal goal, String mine) {
@@ -1543,6 +1596,164 @@ public final class ProgressTests {
             balances.update(owned.get(owned.size() - 1).mine(), balance, 1L);
         }
         return ProgressPlanner.plan(slot, owned, CATALOG, Optional.empty(), ledger, balances);
+    }
+
+    private static final MineCatalog RESOURCE_CATALOG = new MineCatalog(List.of(
+            mine("Obelisk", "pickaxe"),
+            mine("Limestone", "pickaxe"),
+            mine("Pine Tree", "axe"),
+            mine("Wood", "axe")));
+
+    private static minerefinehud.mine.ResourcePickups.Item stack(String name, int count, String... lore) {
+        return new minerefinehud.mine.ResourcePickups.Item(name, List.of(lore), count);
+    }
+
+    /** Tooltips as copied from the game, November 2026: the worth line is in small capitals. */
+    private static void carriedResourcesCountExactly() {
+        // The player's own screenshot: 16 Ultra Compressed Obelisk, tagged SPHINX.
+        var obelisk = minerefinehud.progress.InventoryResources.totals(List.of(
+                stack("◆ §cUltra Compressed Obelisk", 16, "§716,777,216 ᴏʙᴇʟɪꜱᴋ", "", "§6ꜱᴘʜɪɴх")),
+                RESOURCE_CATALOG);
+        eq("16 ultra compressed obelisk", 268_435_456L, obelisk.get("Obelisk"));
+
+        // 10,000 wood the way the server stacks it: 2 very compressed, 28 compressed, 16 plain.
+        var wood = minerefinehud.progress.InventoryResources.totals(List.of(
+                stack("Very Compressed Wood", 2, "4,096 ᴡᴏᴏᴅ", "ᴏᴠᴇʀᴡᴏʀʟᴅ"),
+                stack("Compressed Wood", 28, "64 ᴡᴏᴏᴅ", "ᴏᴠᴇʀᴡᴏʀʟᴅ"),
+                stack("Wood", 16, "ᴏᴠᴇʀᴡᴏʀʟᴅ")), RESOURCE_CATALOG);
+        eq("10,000 wood across three tiers", 10_000L, wood.get("Wood"));
+
+        // Tiers missing in between count as nothing: 16 ultra and 3 super.
+        var gaps = minerefinehud.progress.InventoryResources.totals(List.of(
+                stack("Ultra Compressed Obelisk", 16, "16,777,216 ᴏʙᴇʟɪꜱᴋ"),
+                stack("Super Compressed Obelisk", 3, "262,144 ᴏʙᴇʟɪꜱᴋ")), RESOURCE_CATALOG);
+        eq("missing tiers", 269_221_888L, gaps.get("Obelisk"));
+
+        // Two-word resource, the second screenshot. Two stacks of the same tier add up.
+        var pine = minerefinehud.progress.InventoryResources.totals(List.of(
+                stack("◆ Very Compressed Pine Tree", 10, "4,096 ᴘɪɴᴇ ᴛʀᴇᴇ", "", "ꜰʀᴏꜱᴛᴇᴅ"),
+                stack("◆ Very Compressed Pine Tree", 5, "4,096 ᴘɪɴᴇ ᴛʀᴇᴇ", "", "ꜰʀᴏꜱᴛᴇᴅ")), RESOURCE_CATALOG);
+        eq("pine tree, two stacks", 61_440L, pine.get("Pine Tree"));
+
+        // Every resource is counted on its own: mining limestone does not touch obelisk.
+        var both = minerefinehud.progress.InventoryResources.totals(List.of(
+                stack("Ultra Compressed Obelisk", 16, "16,777,216 ᴏʙᴇʟɪꜱᴋ"),
+                stack("Super Compressed Limestone", 7, "262,144 ʟɪᴍᴇꜱᴛᴏɴᴇ"),
+                stack("Limestone", 12)), RESOURCE_CATALOG);
+        eq("obelisk on its own", 268_435_456L, both.get("Obelisk"));
+        eq("limestone on its own", 1_835_020L, both.get("Limestone"));
+
+        // Every tier by the table when the lore says nothing, giga included: 68.7 billion each.
+        long[] worth = {64L, 4_096L, 262_144L, 16_777_216L, 1_073_741_824L, 68_719_476_736L};
+        String[] tiers = {"", "Very ", "Super ", "Ultra ", "Mega ", "Giga "};
+        for (int i = 0; i < tiers.length; i++) {
+            var t = minerefinehud.progress.InventoryResources.totals(List.of(
+                    stack(tiers[i] + "Compressed Limestone", 3)), RESOURCE_CATALOG);
+            eq("table worth of " + tiers[i] + "compressed", 3L * worth[i], t.get("Limestone"));
+        }
+        // The stated worth wins over the table, so a new tier needs no update.
+        var tera = minerefinehud.progress.InventoryResources.totals(List.of(
+                stack("Tera Compressed Obelisk", 2, "4,398,046,511,104 ᴏʙᴇʟɪꜱᴋ")), RESOURCE_CATALOG);
+        eq("an unknown tier by its lore", 8_796_093_022_208L, tera.get("Obelisk"));
+        var dots = minerefinehud.progress.InventoryResources.totals(List.of(
+                stack("Ultra Compressed Obelisk", 1, "16.777.216 ᴏʙᴇʟɪꜱᴋ")), RESOURCE_CATALOG);
+        eq("dots as thousands separators", 16_777_216L, dots.get("Obelisk"));
+
+        // A mine the data does not list: its worth line proves it is a resource, and then its
+        // plain items count too.
+        var unlisted = minerefinehud.progress.InventoryResources.totals(List.of(
+                stack("Compressed Papyrus", 3, "64 ᴘᴀᴘʏʀᴜꜱ", "ꜱᴘʜɪɴх"),
+                stack("Papyrus", 5, "ꜱᴘʜɪɴх")), RESOURCE_CATALOG);
+        eq("unlisted mine by its worth line", 197L, unlisted.get("Papyrus"));
+
+        // Never counted: gear, fragments, unknown items, a plain item of nothing carried compressed,
+        // a vanilla item that happens to share a mine's name (no world tag), an item paid with.
+        var noise = minerefinehud.progress.InventoryResources.totals(List.of(
+                stack("[Obelisk Pickaxe] [II]", 1, "ꜱᴘʜɪɴх ᴘɪᴄᴋᴀхᴇ"),
+                stack("Archaeologist Fragment", 30),
+                stack("Compressed Mystery", 4),
+                stack("Bread", 64),
+                stack("Mystery", 9),
+                stack("Limestone", 20),
+                stack("Hieroglyph Tablet", 2, "ꜱᴘʜɪɴх")), RESOURCE_CATALOG, java.util.Set.of("hieroglyph"));
+        yes("gear, fragments, food and items paid with are not resources", noise.isEmpty());
+
+        // The Sift's and Sphinx Valley's, which the catalog does not list: plain ones by name.
+        var sift = minerefinehud.progress.InventoryResources.totals(List.of(
+                stack("Shale", 40, "ꜱɪꜰᴛʙᴏᴜɴᴅ"),
+                stack("Compressed Papyrus", 2)), RESOURCE_CATALOG, java.util.Set.of("shale", "papyrus"));
+        eq("a plain Sift resource on its own", 40L, sift.get("Shale"));
+        eq("a compressed one without a worth line, by the table", 128L, sift.get("Papyrus"));
+
+        // Tier words the table does not know are only counted by their worth line, never as one.
+        var stacked = minerefinehud.progress.InventoryResources.totals(List.of(
+                stack("Double Super Compressed Obelisk", 2, "524,288 ᴏʙᴇʟɪꜱᴋ"),
+                stack("Double Super Compressed Limestone", 2)), RESOURCE_CATALOG);
+        eq("two tier words by the worth line", 1_048_576L, stacked.get("Obelisk"));
+        yes("and without one, not at all", !stacked.containsKey("Limestone"));
+
+        // Whatever fits in an inventory, at the largest worth there could be, does not wrap.
+        var huge = minerefinehud.progress.InventoryResources.totals(List.of(
+                stack("Absurd Compressed Obelisk", 64, "900,000,000,000,000,000 ᴏʙᴇʟɪꜱᴋ"),
+                stack("Absurd Compressed Obelisk", 64, "900,000,000,000,000,000 ᴏʙᴇʟɪꜱᴋ")), RESOURCE_CATALOG);
+        eq("saturates instead of wrapping", Long.MAX_VALUE, huge.get("Obelisk"));
+    }
+
+    private static void carriedResourcesSettleAndOverride() {
+        var tracker = new minerefinehud.progress.InventoryResources();
+        java.util.Set<String> none = java.util.Set.of();
+        var before = List.of(stack("Compressed Obelisk", 64, "64 ᴏʙᴇʟɪꜱᴋ"), stack("Obelisk", 3));
+        yes("an empty inventory is passed over", tracker.observe(List.of(), RESOURCE_CATALOG, none, false).isEmpty());
+        yes("first scan waits for a second", tracker.observe(before, RESOURCE_CATALOG, none, false).isEmpty());
+        eq("second scan settles", 4_099L, tracker.observe(before, RESOURCE_CATALOG, none, false).get().get("Obelisk"));
+        yes("unchanged totals report nothing", tracker.observe(before, RESOURCE_CATALOG, none, false).isEmpty());
+        // Mining: every scan is higher than the last, and every one is taken at once.
+        for (int i = 1; i <= 3; i++) {
+            var mined = List.of(stack("Compressed Obelisk", 64, "64 ᴏʙᴇʟɪꜱᴋ"), stack("Obelisk", 3 + i));
+            eq("a rise while mining is taken at once (" + i + ")", 4_099L + i,
+                    tracker.observe(mined, RESOURCE_CATALOG, none, false).get().get("Obelisk"));
+        }
+        // The server merging 64 compressed into 1 very compressed, caught half way, mining on.
+        var halfway = List.of(stack("Obelisk", 6));
+        var after = List.of(stack("Very Compressed Obelisk", 1, "4,096 ᴏʙᴇʟɪꜱᴋ"), stack("Obelisk", 7));
+        yes("a half-done merge is not taken", tracker.observe(halfway, RESOURCE_CATALOG, none, false).isEmpty());
+        eq("the merged total is", 4_103L, tracker.observe(after, RESOURCE_CATALOG, none, false).get().get("Obelisk"));
+        // Spending: down in two scans in a row, so it is real.
+        var spent = List.of(stack("Obelisk", 7, "ꜱᴘʜɪɴх"));
+        yes("a drop waits one scan", tracker.observe(spent, RESOURCE_CATALOG, none, false).isEmpty());
+        eq("and is taken on the second", 7L, tracker.observe(spent, RESOURCE_CATALOG, none, false).get().get("Obelisk"));
+        // No resource at all, with no shop open: a hub's inventory, never taken.
+        var bare = List.of(stack("Bread", 1));
+        yes("a hub inventory is not taken", tracker.observe(bare, RESOURCE_CATALOG, none, false).isEmpty());
+        yes("not on a second scan either", tracker.observe(bare, RESOURCE_CATALOG, none, false).isEmpty());
+        // Then a shop opens and the last was spent there: taken, the drop already seen twice.
+        yes("the last spent in a shop reads nothing carried",
+                tracker.observe(bare, RESOURCE_CATALOG, none, true).get().isEmpty());
+        // An inventory with nothing at all is one not synced yet, never everything sold.
+        yes("an empty inventory is passed over", tracker.observe(List.of(), RESOURCE_CATALOG, none, true).isEmpty());
+        yes("carrying again is read", tracker.observe(before, RESOURCE_CATALOG, none, false).isPresent());
+
+        ResourceBalances b = new ResourceBalances();
+        b.update("Obelisk", 1_050_000_000_000L, 0L);        // saved last session, from a shop
+        b.update("Limestone", 74_330_000_000L, 0L);
+        b.update("Archaeologist Fragment", 12L, 0L);
+        b.update("Fruit Axe II", 1L, 0L);                    // an item paid with, not a resource
+        b.setCarried(Map.of("Obelisk", 4_100L, "Sulfur", 900L), List.of(List.of("Obelisk"), List.of("Limestone"),
+                List.of("Pine", "Pine Tree"), List.of("Sulfer", "Sulfur")), 5L);
+        eq("another spelling has the carried amount", 900L, b.get("Sulfer").get().amount());
+        eq("its own spelling too", 900L, b.get("sulfur").get().amount());
+        eq("all() has it under both", 900L, b.all().get("sulfer").amount());
+        eq("carried replaces the shop's figure", 4_100L, b.get("obelisk").get().amount());
+        eq("a resource not carried has 0", 0L, b.get("Limestone").get().amount());
+        eq("one never seen has 0 too", 0L, b.get("Pine Tree").get().amount());
+        eq("fragments keep their own count", 12L, b.get("Archaeologist Fragment").get().amount());
+        eq("items keep theirs", 1L, b.get("Fruit Axe II").get().amount());
+        b.update("Obelisk", 999L, 9L);                       // a shop opened later
+        eq("a shop does not beat the inventory", 4_100L, b.get("Obelisk").get().amount());
+        eq("all() agrees with get()", 0L, b.all().get("limestone").amount());
+        b.clearCarried();
+        eq("after a disconnect the last count stands", 4_100L, b.get("Obelisk").get().amount());
+        eq("and so does its 0", 0L, b.get("Limestone").get().amount());
     }
 
     private static Mine mine(String name, String tool) {

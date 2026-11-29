@@ -92,6 +92,13 @@ public final class BossTracker {
     private static final long SAME_RESPAWN_MS = 5_000L;
 
     /**
+     * A kill or spawn heard in chat at most this long after an index reading's time is newer than
+     * the reading, which is then ignored. The menu is read a moment after it came (up to a few
+     * seconds under lag); anything further ahead is a wrong clock, and the index wins as before.
+     */
+    private static final long HEARD_AFTER_READING_MS = 30_000L;
+
+    /**
      * How long a boss the /boss index showed up stays "UP" without its kill being heard. The
      * kill is only broadcast in the boss's own area, so for a boss elsewhere it never comes; after
      * this the boss shows as unknown rather than up for ever.
@@ -113,6 +120,10 @@ public final class BossTracker {
                 && nowMs - r.lastSpawnAt < INDEX_UP_MS) {
             return false;
         }
+        if (r.status == Status.DEAD && r.lastSlainAt != UNSET && r.lastSlainAt >= nowMs
+                && r.lastSlainAt - nowMs <= HEARD_AFTER_READING_MS) {
+            return false;   // its kill was heard after the menu was sent: the menu is older
+        }
         r.status = Status.ALIVE;
         r.lastSpawnAt = nowMs;
         r.awaitingSpawn = false;
@@ -130,6 +141,10 @@ public final class BossTracker {
      */
     public boolean onIndexRespawnIn(String bossName, long msLeft, long nowMs) {
         Record r = recordFor(bossName);
+        if (r.status == Status.ALIVE && !r.upFromIndex && r.lastSpawnAt != UNSET && r.lastSpawnAt >= nowMs
+                && r.lastSpawnAt - nowMs <= HEARD_AFTER_READING_MS) {
+            return false;   // its spawn was heard after the menu was sent: the menu is older
+        }
         long respawnAt = nowMs + Math.max(0L, msLeft);
         if (r.status == Status.DEAD && r.respawnAt != UNSET
                 && Math.abs(r.respawnAt - respawnAt) <= SAME_RESPAWN_MS) {
@@ -147,7 +162,9 @@ public final class BossTracker {
             // The kill was missed. Put it where the learned interval says it was, so the reminder
             // has a fixed kill to ring once for; without an interval, now will do.
             OptionalLong interval = r.estimatedInterval();
-            r.lastSlainAt = interval.isPresent() ? respawnAt - interval.getAsLong() : nowMs;
+            // Never later than now: a timer longer than the learned interval must not put the kill
+            // in the future, where it would look heard after the next reading.
+            r.lastSlainAt = interval.isPresent() ? Math.min(nowMs, respawnAt - interval.getAsLong()) : nowMs;
             r.awaitingSpawn = false;
         } else if (r.awaitingSpawn) {
             long gap = respawnAt - r.lastSlainAt;

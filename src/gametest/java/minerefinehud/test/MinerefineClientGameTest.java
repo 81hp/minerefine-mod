@@ -6,6 +6,7 @@ import minerefinehud.client.BossPickScreen;
 import minerefinehud.client.Compat;
 import minerefinehud.client.ContainerClickHook;
 import minerefinehud.client.HudPositionScreen;
+import minerefinehud.client.MinerefineHudClient;
 import minerefinehud.client.ModConfig;
 import minerefinehud.client.OutpostScheduleScreen;
 import minerefinehud.client.ServerCheck;
@@ -346,6 +347,8 @@ public class MinerefineClientGameTest implements FabricClientGameTest {
                 context.takeScreenshot("minerefine-hud-salvage-guard");
                 context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
                 context.waitFor(client -> Compat.screen(client) == null);
+
+                carriedResources(context, server);
             } catch (AssertionError e) {
                 // Never got into the world. 1.21.11 on GitHub's machines sat on "Connecting" for good
                 // until the server stopped pausing (October 2026, see serverProperties). The threads
@@ -369,6 +372,57 @@ public class MinerefineClientGameTest implements FabricClientGameTest {
     }
 
     private static final int CONNECT_ATTEMPTS = 3;
+
+    /**
+     * The resource balances, counted from the stacks a player really carries on MineRefine, with
+     * the names and lore copied from the game (the worth line is in small capitals).
+     */
+    private static void carriedResources(ClientGameTestContext context,
+                                         TestDedicatedServerContext server) {
+        server.runCommand("clear @a");
+        // The player's own screenshot: 16 Ultra Compressed Obelisk.
+        giveResource(server, "granite", "Ultra Compressed Obelisk", 16, "16,777,216 ᴏʙᴇʟɪꜱᴋ", "ꜱᴘʜɪɴх");
+        // 10,000 wood as the server stacks it: 2 very compressed, 28 compressed and 16 plain.
+        giveResource(server, "oak_log", "Very Compressed Wood", 2, "4,096 ᴡᴏᴏᴅ", "ᴏᴠᴇʀᴡᴏʀʟᴅ");
+        giveResource(server, "oak_wood", "Compressed Wood", 28, "64 ᴡᴏᴏᴅ", "ᴏᴠᴇʀᴡᴏʀʟᴅ");
+        giveResource(server, "stripped_oak_log", "Wood", 16, null, "ᴏᴠᴇʀᴡᴏʀʟᴅ");
+        giveResource(server, "dark_oak_log", "Very Compressed Pine Tree", 15, "4,096 ᴘɪɴᴇ ᴛʀᴇᴇ", "ꜰʀᴏꜱᴛᴇᴅ");
+        // Gear named after a mine is not that mine's resource.
+        server.runCommand("give @a minecraft:diamond_pickaxe[minecraft:custom_name=\"[Obelisk Pickaxe] [II]\"]");
+        context.waitFor(client -> MinerefineHudClient.balanceForTest("Wood").equals(java.util.OptionalLong.of(10_000L)), 100);
+        checkBalance(context, "Obelisk", 268_435_456L);
+        checkBalance(context, "Pine Tree", 61_440L);
+        checkBalance(context, "Limestone", 0L);   // a mine's resource not carried has nothing
+
+        // Mining limestone: limestone appears, obelisk stays exactly what it was.
+        giveResource(server, "calcite", "Super Compressed Limestone", 7, "262,144 ʟɪᴍᴇꜱᴛᴏɴᴇ", "ꜱᴘʜɪɴх");
+        context.waitFor(client -> MinerefineHudClient.balanceForTest("Limestone")
+                .equals(java.util.OptionalLong.of(1_835_008L)), 100);
+        checkBalance(context, "Obelisk", 268_435_456L);
+
+        // Spending 4 ultra compressed obelisk in a shop.
+        server.runCommand("clear @a minecraft:granite 4");
+        context.waitFor(client -> MinerefineHudClient.balanceForTest("Obelisk")
+                .equals(java.util.OptionalLong.of(201_326_592L)), 100);
+        // Spending the last of it empties the bar.
+        server.runCommand("clear @a minecraft:dark_oak_log");
+        context.waitFor(client -> MinerefineHudClient.balanceForTest("Pine Tree")
+                .equals(java.util.OptionalLong.of(0L)), 100);
+        server.runCommand("clear @a");
+    }
+
+    private static void giveResource(TestDedicatedServerContext server,
+                                     String item, String name, int count, String worth, String tag) {
+        String lore = worth == null ? "\"" + tag + "\"" : "\"" + worth + "\",\"\",\"" + tag + "\"";
+        server.runCommand("give @a minecraft:" + item + "[minecraft:custom_name=\"" + name
+                + "\",minecraft:lore=[" + lore + "]] " + count);
+    }
+
+    private static void checkBalance(ClientGameTestContext context, String currency, long expected) {
+        java.util.OptionalLong have = context.computeOnClient(client -> MinerefineHudClient.balanceForTest(currency));
+        check(have.equals(java.util.OptionalLong.of(expected)),
+                currency + " balance should be " + expected + " but is " + have);
+    }
 
     /** How many of the named item sit in the player's main inventory and hotbar. */
     private static int carried(net.minecraft.client.Minecraft client, String name) {

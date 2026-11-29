@@ -116,7 +116,7 @@ or the GUI scale changes. A panel is clamped so it can never be lost off screen.
 |-----|---------------|
 | General | Overlay, mine and boss panels on or off, costs in credits, block rate, only on MineRefine, the salvage guard and its size, the turret calculator |
 | Style | How the panels look, with the panels drawn beside it as you change things: five presets (Fork, Tooltip, Ledger, Minimal, Icons), panel background (none, shade, tooltip, framed) and opacity, the whole HUD's size, titles (plain, underlined, band), numbers after the label or lined up in columns, gear names or item icons, boss status as coloured text, dots or chips, progress bar (thin, thick, segments, none), where the percentage goes, one bar colour or red to green, spacing, text shadow, credits column, amount still needed, and quick accent and frame colours |
-| Mine | Which rows show: sword, tool, armour (or its four pieces), charm, mine total, item in hand |
+| Mine | Which rows show: sword, tool, armour (or its four pieces), charm, mine total, item in hand; price changes in chat (off by default) |
 | Bosses | Only this dimension, rows for alive and still-learning bosses, how many, the reminder, its timing, sound and volume, the Reforger timer, and Reset learned bosses (forgets every boss and timer, then reads /bossindex once to learn them again) |
 | Progress | The bars (item, amount, remove, add), the text line and the "still needed" line, and next tier or to max |
 | Timers | The Beacon Mine and outpost timers on or off, how long before to warn, how often `/outpost` is checked, and a button to check it now |
@@ -181,7 +181,7 @@ Cost:
 ```
 
 Every tab you open is read, every price is saved the moment it is read, and prices read from the
-game always beat the spreadsheet. When a price changes, the mod says so in chat. Reading is
+game always beat the spreadsheet. When a price changes, the mod can say so in chat (Settings, Mine, "Price change chat"; off by default). Reading is
 strictly passive: it never opens a menu, clicks, hovers or sends a packet.
 
 Things the shop taught that the code relies on:

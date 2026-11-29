@@ -59,6 +59,31 @@ public final class Compat {
     }
 
     /**
+     * A left click on a slot of a menu that is open on the server but never shown (a hidden
+     * /bossindex page arrow). Sent straight as a packet, since no screen or menu exists on this
+     * side to click through. A wrong state id only makes the server send the menu again; the click
+     * still counts. False when not connected. 26.1 renamed ClickType to ContainerInput.
+     */
+    public static boolean clickSlot(Minecraft client, int containerId, int stateId, int slot) {
+        if (client == null || client.getConnection() == null || containerId < 0 || slot < 0 || slot > Short.MAX_VALUE) {
+            return false;
+        }
+        try {
+            client.getConnection().send(new net.minecraft.network.protocol.game.ServerboundContainerClickPacket(
+                    containerId, stateId, (short) slot, (byte) 0,
+                    //? if >=26.1 {
+                    net.minecraft.world.inventory.ContainerInput.PICKUP,
+                    //?} else {
+                    /*net.minecraft.world.inventory.ClickType.PICKUP,
+                    *///?}
+                    new it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap<>(), net.minecraft.network.HashedStack.EMPTY));
+            return true;
+        } catch (Exception | NoSuchMethodError | NoClassDefFoundError e) {
+            return false;
+        }
+    }
+
+    /**
      * Sends a command to the server as if typed, without the slash. False when not connected.
      */
     public static boolean sendCommand(Minecraft client, String command) {

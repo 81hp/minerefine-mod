@@ -40,6 +40,9 @@ public final class MiningBlocks {
 
     public enum How { LEARNED, BY_NAME, SHARED }
 
+    /** How far a total may run ahead of a balance at any size: a few blocks' worth. */
+    private static final long CATCH_UP = 64L;
+
     /**
      * Icons known to belong to more than one mine, seen in game. Learned ones are added to these.
      * Rust's resource item is deepslate copper ore, Woodland Copper's block.
@@ -311,7 +314,9 @@ public final class MiningBlocks {
                     || elsewhere.test(currency)) {
                 continue;
             }
-            if (total >= balance - balance / 100L && total <= balance + balance * 3L / 100L) {
+            // The balance is counted from the inventory a scan behind the total: a small mine's
+            // few blocks ahead fall outside any percentage.
+            if (total >= balance - balance / 100L && total <= balance + Math.max(balance * 3L / 100L, CATCH_UP)) {
                 if (match != null) {
                     return false;
                 }
@@ -618,7 +623,7 @@ public final class MiningBlocks {
             if (balance == null || balance <= 0L) {
                 continue;
             }
-            if (total >= balance - balance / 100L && total <= balance + balance / 10L) {
+            if (total >= balance - balance / 100L && total <= balance + Math.max(balance / 10L, CATCH_UP)) {
                 long gap = Math.abs(total - balance);
                 if (gap < bestGap) {
                     secondGap = bestGap;

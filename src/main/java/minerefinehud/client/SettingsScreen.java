@@ -401,6 +401,10 @@ public final class SettingsScreen extends Screen {
         toggle(0, 2, "Charm", () -> config.showCharm, v -> config.showCharm = v);
         toggle(1, 2, "Mine total", () -> config.showMineTotal, v -> config.showMineTotal = v);
         toggle(0, 3, "Item in hand", () -> config.showHeldUpgrade, v -> config.showHeldUpgrade = v);
+        toggleAt(x(1), y(3), "Price change chat", () -> config.priceChangeChat, v -> config.priceChangeChat = v)
+                .setTooltip(Tooltip.create(Component.literal("Says in chat when a shop price you saw before "
+                        + "has changed, e.g. \"Hieroglyph helmet III: 110.9B -> 104.5B\". The panels use the "
+                        + "new prices either way.")));
 
         // Only some players' Sphinx Valley data was filed under the wrong mines (before 1.7.0),
         // so it is theirs to reset, one mine or all, rather than done for everyone.

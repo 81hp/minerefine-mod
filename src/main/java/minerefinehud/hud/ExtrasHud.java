@@ -2,7 +2,6 @@ package minerefinehud.hud;
 
 import minerefinehud.beacon.BeaconTimer;
 import minerefinehud.drops.RareDrops;
-import minerefinehud.halloween.HalloweenHud;
 import minerefinehud.outpost.OutpostTimers;
 import minerefinehud.hud.HudModel.Cell;
 import minerefinehud.hud.HudModel.Line;
@@ -24,6 +23,37 @@ import java.util.Set;
 public final class ExtrasHud {
 
     private ExtrasHud() {
+    }
+
+    /** 45,200 as "45.2k", 2,500,000 as "2.5m", smaller numbers whole. */
+    static String compact(double v) {
+        if (v >= 1_000_000.0) {
+            return Formatting.blocks(Math.round(v));
+        }
+        if (v >= 1000.0) {
+            String s = String.format(Locale.ROOT, "%.1f", v / 1000.0);
+            return (s.endsWith(".0") ? s.substring(0, s.length() - 2) : s) + "k";
+        }
+        if (v == Math.rint(v)) {
+            return String.format(Locale.ROOT, "%,d", Math.round(v));
+        }
+        return String.format(Locale.ROOT, "%,.1f", v);
+    }
+
+    /**
+     * A balance and its rate: "Shale 36.4b  1.25b/h" written out, or label, amount and rate in
+     * columns.
+     */
+    static Line figures(HudModel.Kind kind, String label, String icon, String amount, String rate) {
+        StringBuilder text = new StringBuilder(label);
+        if (!amount.isEmpty()) {
+            text.append(' ').append(amount);
+        }
+        if (!rate.isEmpty()) {
+            text.append(amount.isEmpty() ? " " : "  ").append(rate);
+        }
+        return new Line(text.toString(), Style.VALUE, 0.0, kind, label, Style.LABEL,
+                List.of(Cell.of(amount, Style.VALUE), Cell.of(rate, Style.HEADER)), icon);
     }
 
     // ------------------------------------------------------------ mining
@@ -55,16 +85,16 @@ public final class ExtrasHud {
             return lines;
         }
         String balance = m.balance().isPresent() ? Formatting.blocks(m.balance().getAsLong()) : "";
-        String rate = Double.isNaN(m.perHour()) ? "…/h" : HalloweenHud.compact(Math.max(0.0, m.perHour())) + "/h";
-        lines.add(HalloweenHud.figures(HudModel.Kind.ROW, m.mine(), "total", balance, rate));
+        String rate = Double.isNaN(m.perHour()) ? "…/h" : compact(Math.max(0.0, m.perHour())) + "/h";
+        lines.add(figures(HudModel.Kind.ROW, m.mine(), "total", balance, rate));
         if (m.session() > 0) {
-            lines.add(HalloweenHud.figures(HudModel.Kind.ROW, "Session", "", "+" + HalloweenHud.compact(m.session()),
+            lines.add(figures(HudModel.Kind.ROW, "Session", "", "+" + compact(m.session()),
                     m.miningMs() >= 60_000L ? eta(m.miningMs()) : ""));
         }
         if (xp != null && xp.session() > 0.0) {
             String xpRate = Double.isNaN(xp.perHour()) ? "…/h"
-                    : HalloweenHud.compact(Math.max(0.0, xp.perHour())) + "/h";
-            lines.add(HalloweenHud.figures(HudModel.Kind.ROW, "EXP", "", "+" + HalloweenHud.compact(xp.session()), xpRate));
+                    : compact(Math.max(0.0, xp.perHour())) + "/h";
+            lines.add(figures(HudModel.Kind.ROW, "EXP", "", "+" + compact(xp.session()), xpRate));
         }
         if (!m.etas().isEmpty()) {
             lines.add(Line.section("AT THIS RATE"));

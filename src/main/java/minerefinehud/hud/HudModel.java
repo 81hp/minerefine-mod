@@ -316,6 +316,18 @@ public final class HudModel {
         return lines;
     }
 
+    /** The Reforger's row in the boss panel. */
+    public static Line reforgerLine(minerefinehud.boss.RecurringEvent.View v) {
+        return switch (v.state()) {
+            case ACTIVE -> Line.status("Reforger", Style.VALUE, new Cell(
+                    "HERE  (" + Formatting.duration(v.ms()) + " left)", Style.GOOD, "HERE " + Formatting.duration(v.ms())));
+            case UNKNOWN -> Line.status("Reforger", Style.DIM, Cell.of("unknown", Style.DIM));
+            case WAITING -> Line.status("Reforger", Style.VALUE, Cell.of(
+                    (v.exact() ? "" : "~") + Formatting.duration(v.ms()),
+                    v.ms() <= 60_000L ? Style.WARN : Style.VALUE));
+        };
+    }
+
     /**
      * The respawn reminder, one line per boss, drawn as its own panel so it can be placed and
      * sized apart from the timers. Usually one boss; two only if their windows overlap.

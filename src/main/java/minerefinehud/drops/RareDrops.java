@@ -1,6 +1,6 @@
 package minerefinehud.drops;
 
-import minerefinehud.halloween.HalloweenText;
+import minerefinehud.server.ServerText;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -71,7 +71,7 @@ public final class RareDrops {
         if (noCodes.isEmpty() || !Character.isUpperCase(noCodes.charAt(0))) {
             return Optional.empty();
         }
-        String s = HalloweenText.strip(noCodes);
+        String s = ServerText.strip(noCodes);
         Matcher m = LINE.matcher(s);
         if (!m.matches()) {
             return Optional.empty();
@@ -121,7 +121,7 @@ public final class RareDrops {
             if (word.isEmpty()) {
                 continue;
             }
-            String plain = HalloweenText.plainLetters(word);
+            String plain = ServerText.plainLetters(word);
             if (!plain.equals(word)) {
                 // Small caps: "ᴋᴇʏ" becomes "Key".
                 plain = Character.toUpperCase(plain.charAt(0)) + plain.substring(1);

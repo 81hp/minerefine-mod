@@ -19,7 +19,7 @@ import java.util.OptionalInt;
 public record Theme(int header, int label, int value, int good, int warn, int dim,
                     int barFill, int barDone, int barTrack, int frame, int barFillEnd, int frameEnd) {
 
-    /** One colour for the whole bar and the whole frame, as every theme but the Halloween one. */
+    /** One colour for the whole bar and the whole frame. */
     public Theme(int header, int label, int value, int good, int warn, int dim,
                  int barFill, int barDone, int barTrack, int frame) {
         this(header, label, value, good, warn, dim, barFill, barDone, barTrack, frame, barFill, frame);
@@ -28,15 +28,6 @@ public record Theme(int header, int label, int value, int good, int warn, int di
     public static Theme defaults() {
         return new Theme(0xFFFFD24A, 0xFFBFBFBF, 0xFFFFFFFF, 0xFF5CE65C, 0xFFFF6B6B, 0xFF8A8A8A,
                 0xFFFFD24A, 0xFF5CE65C, 0xFF3A3A3A, 0xFFFFD24A);
-    }
-
-    /**
-     * The Halloween panels' own look: pumpkin orange fading into witch purple, on the game's
-     * near-black tooltip, with slime green for what is ready.
-     */
-    public static Theme spooky() {
-        return new Theme(0xFFFF9F2E, 0xFFCDB8EC, 0xFFF4EEFF, 0xFF8CF26B, 0xFFFF6464, 0xFF8E7BAE,
-                0xFFFF8A1F, 0xFF8CF26B, 0xFF2B1B3D, 0xFFFF8A1F, 0xFFA04BFF, 0xFF8A3FFC);
     }
 
     /** The bar fades from one colour to another along its length. */

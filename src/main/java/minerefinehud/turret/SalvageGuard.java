@@ -3,7 +3,7 @@ package minerefinehud.turret;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
-import minerefinehud.halloween.HalloweenText;
+import minerefinehud.server.ServerText;
 import minerefinehud.server.ServerName;
 
 /**
@@ -249,7 +249,7 @@ public final class SalvageGuard {
         if (title == null || title.length() > TurretItem.MAX_NAME || isKit(lore)) {
             return null;
         }
-        String name = HalloweenText.strip(title);
+        String name = ServerText.strip(title);
         return TurretItem.fold(name).contains("turret")
                 ? new TurretItem.Turret(name, UNREADABLE, 0) : null;
     }

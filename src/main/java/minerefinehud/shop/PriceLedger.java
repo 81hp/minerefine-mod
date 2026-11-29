@@ -321,7 +321,8 @@ public final class PriceLedger {
     }
 
     /**
-     * How many tiers this item has, using the spreadsheet's whole-piece total as a check.
+     * How many tiers this item has, using the spreadsheet's whole-piece total as a check. Only
+     * for an item with no tier count from a shop listing or the bundled table: those win.
      *
      * Tier counts vary: armour has three tiers at Ocean and four in most worlds, Rubble's sword
      * five, Rafter's axe seven. Assuming six left a maxed Ocean chestplate waiting forever for a
@@ -339,6 +340,13 @@ public final class PriceLedger {
      */
     public int maxLevel(String mine, String gear, OptionalLong sheetTotal) {
         int fallback = maxLevel(mine, gear);
+        // A tier count from a shop listing or the bundled table is the shop's own answer; the
+        // total is only a guess for items without one. Prices have risen since the spreadsheet:
+        // Rampart armour's tiers I to III left too little of its old total for a tier IV, so a
+        // player at III who had not seen IV's price was sent on to Sienna as if III were the last.
+        if (tierCount(mine, gear) != null) {
+            return fallback;
+        }
         if (sheetTotal.isEmpty() || sheetTotal.getAsLong() <= 0L) {
             return shopTierCount(mine, gear).orElse(fallback);
         }

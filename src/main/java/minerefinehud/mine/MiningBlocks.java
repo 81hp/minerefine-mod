@@ -439,8 +439,53 @@ public final class MiningBlocks {
         if (VERIFIED.containsKey(sprite)) {
             return false;
         }
+        // Pickups that disagreed before count for nothing now: it is learned from scratch.
+        conflicts.remove(sprite);
         boolean wasShared = shared.remove(sprite) != null;
         return learned.remove(sprite) != null || wasShared;
+    }
+
+    /**
+     * A block mined beside a Sphinx Valley mine's own shop: the player is at that mine, so the
+     * block is that mine's. One nothing names yet is learned for it; one learned for another mine
+     * is shared with it (a guess from a close balance is replaced instead); one already shared
+     * gains it. Another area's mines on it are not here, so there it stays theirs. Sphinx Valley's neighbouring faces are built of the same blocks,
+     * and a block first learned at Hieroglyph kept naming Hieroglyph in Tomb.
+     *
+     * @return true when something changed, so the caller saves
+     */
+    public boolean fileAtShop(String sprite, String shopMine, MineCatalog catalog) {
+        if (sprite == null || sprite.isBlank() || shopMine == null || shopMine.isBlank()
+                || VERIFIED.containsKey(sprite) || !MineDetector.inSphinxValley(shopMine)) {
+            return false;
+        }
+        java.util.function.Predicate<String> isShop = m -> catalog == null
+                ? m.trim().equalsIgnoreCase(shopMine.trim()) : sameMine(m, shopMine, catalog);
+        Set<String> sharedBy = shared.get(sprite);
+        if (sharedBy != null) {
+            // Other areas' mines on it stay: they are not here, and are told apart by area.
+            return sharedBy.stream().noneMatch(isShop) && markShared(sprite, List.of(shopMine));
+        }
+        String filed = learned.get(sprite);
+        if (filed == null) {
+            // A block named after an older area's mine stays that mine's there, and is shared:
+            // Sarcophagus is gold blocks, and a fresh player mining it saw Gold.
+            Optional<String> named = byName(sprite, catalog);
+            if (named.isPresent() && isShop.test(named.get())) {
+                return false;   // named after this very mine: already its
+            }
+            return markShared(sprite, named.map(n -> List.of(n, shopMine)).orElse(List.of(shopMine)));
+        }
+        if (isShop.test(filed)) {
+            return false;
+        }
+        // A guess from a close balance is replaced. A block proven for another mine, a neighbour
+        // or another area's, is shared: there it stays that mine's, here it is this one's.
+        if (isGuess(filed)) {
+            learned.remove(sprite);
+            return markShared(sprite, List.of(shopMine));
+        }
+        return markShared(sprite, List.of(filed, shopMine));
     }
 
     /**

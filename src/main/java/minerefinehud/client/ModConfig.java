@@ -114,6 +114,62 @@ public final class ModConfig {
     public java.util.Map<String, Long> savedBalances = new java.util.LinkedHashMap<>();
 
     /**
+     * Each Sphinx Valley shop opened, by its mine, where the player stood: beside one the mine is
+     * known, after a relog too (see MineDetector.atShop). Written by the mod.
+     */
+    public java.util.Map<String, minerefinehud.mine.MineSpots.Spot> sphinxShops = new java.util.LinkedHashMap<>();
+
+    /**
+     * Forgets which blocks, spots and balances were learned for Sphinx Valley's mines, and
+     * nothing else: for the Mine tab's reset button. Until 1.7.0 a block of one Sphinx mine could
+     * be filed as its neighbour's, and that mine's spot and balance then followed it: Tomb showed
+     * Hieroglyph and Obelisk Tomb, and nothing ever undid it. Only some players had it, so it is a
+     * button rather than done for everyone. Relearned from the shop and mining; every other area,
+     * setting and price is kept.
+     *
+     * @param mines the Sphinx mines to forget, any spelling; empty for all of them
+     * @return true when something was forgotten
+     */
+    public boolean forgetSphinxMines(java.util.Collection<String> mines) {
+        java.util.Set<String> only = new java.util.HashSet<>();
+        if (mines != null) {
+            mines.forEach(m -> {
+                if (m != null && !m.isBlank()) {
+                    only.add(m.trim().toLowerCase(java.util.Locale.ROOT));
+                }
+            });
+        }
+        java.util.function.Predicate<String> sphinx = m -> m != null
+                && minerefinehud.job.JobWorlds.known(m.trim(), null)
+                && "Sphinx Valley".equals(minerefinehud.job.JobWorlds.of(m.trim(), null))
+                && (only.isEmpty() || only.contains(m.trim().toLowerCase(java.util.Locale.ROOT)));
+        boolean changed = minedBlocks.values().removeIf(sphinx);
+        java.util.Map<String, java.util.List<String>> shared = new java.util.LinkedHashMap<>();
+        for (java.util.Map.Entry<String, java.util.List<String>> e : sharedIcons.entrySet()) {
+            java.util.List<String> on = e.getValue();
+            if (on == null || on.stream().noneMatch(sphinx)) {
+                shared.put(e.getKey(), on);
+                continue;
+            }
+            changed = true;
+            java.util.List<String> rest = on.stream().filter(sphinx.negate()).toList();
+            // An icon only one mine is left on is that mine's, as when two had claimed it.
+            if (rest.size() == 1) {
+                minedBlocks.putIfAbsent(e.getKey(), rest.get(0));
+            } else if (rest.size() > 1) {
+                shared.put(e.getKey(), new java.util.ArrayList<>(rest));
+            }
+        }
+        sharedIcons = shared;
+        changed |= mineSpots.keySet().removeIf(sphinx);
+        changed |= sphinxShops.keySet().removeIf(sphinx);
+        // Currencies are the mines' names; a balance of another Sphinx item ("Hieroglyph Tablet")
+        // is not a mine's and stays.
+        changed |= savedBalances.keySet().removeIf(sphinx);
+        return changed;
+    }
+
+    /**
      * Which mine comes before which, read from shop prerequisites, e.g. "shovel|Debris":
      * "Suspicious Sand". Written by the mod; lets the progress bar follow dimensions newer than
      * the bundled data.
@@ -304,8 +360,8 @@ public final class ModConfig {
 
     /** Every panel's look, for settings that change them all at once. */
     public java.util.List<Look> allLooks() {
-        return java.util.List.of(mineLook, bossLook, progressLook, alertLook, hwStatsLook, hwPumpkinLook, hwAbilityLook,
-                miningLook, statsLook, dropsLook, beaconLook, outpostLook);
+        return java.util.List.of(mineLook, bossLook, progressLook, alertLook,
+                miningLook, statsLook, dropsLook, beaconLook, outpostLook, turretLevelsLook);
     }
 
     /** Size a panel is drawn at: its own size times the whole HUD's. */
@@ -373,119 +429,9 @@ public final class ModConfig {
         menuBackground = fresh.menuBackground;
     }
 
-    // ------------------------------------------------------------- Halloween
-
-    /** The Halloween panels, which replace the mine and progress panels in that dimension. */
-    public boolean halloweenEnabled = true;
-
-    public boolean hwCandyRate = true;
-    public boolean hwCropRates = true;
-    public boolean hwPerCrop = true;
-    public boolean hwPests = true;
-    public boolean hwCaravan = true;
-    /** The alert, with sound, a minute before the caravan leaves. */
-    public boolean hwCaravanReminder = true;
-    public boolean hwRefine = true;
-    /** Minutes of play the per-hour rates are averaged over. */
-    public int hwRateMinutes = 10;
-
-    public boolean hwAbilities = true;
-    public boolean hwAbilitySound = true;
-
-    /** The Halloween panels in their own orange and purple look, whatever the Style tab says. */
-    public boolean hwSpooky = true;
-
-    /** A bar per building in the stats panel, and the upgrade countdowns. */
-    public boolean hwBuildings = true;
-    /** A bell when a building upgrade finishes. */
-    public boolean hwBuildingSound = true;
-    /** A bar toward the next resurrection: crops held against its cost, and its hoe. */
-    public boolean hwResurrect = true;
-    /** The resurrection level, the hoe held and the costs read from the menu. Written by the mod. */
-    public minerefinehud.halloween.Resurrection.Saved hwResurrectionData = new minerefinehud.halloween.Resurrection.Saved();
-    /** Each building's level, grants, next cost and upgrade timer. Written by the mod. */
-    public java.util.Map<String, minerefinehud.halloween.Buildings.Saved> hwBuildingData = new java.util.LinkedHashMap<>();
-
-    /** Pumpkin set bars: "Helmet", "Chestplate", "Leggings", "Boots", "Set". */
-    public java.util.List<String> hwPumpkinBars = new java.util.ArrayList<>();
-    /** Each currency on its own line rather than one percentage. */
-    public boolean hwPumpkinDetailed = true;
-    /** Pumpkin pieces the shop showed as bought (0/1 stock). Written by the mod. */
-    public java.util.List<String> hwPumpkinOwned = new java.util.ArrayList<>();
-    /** Pumpkin piece prices from the shop, piece to currency to amount. Written by the mod. */
-    public java.util.Map<String, java.util.Map<String, Double>> hwPumpkinPrices = new java.util.LinkedHashMap<>();
-
-    /** Candy the next hoe refine costs, typed in or read from the refiner; 0 when unknown. */
-    public double hwRefineCost = 0.0;
-    /** The hoe's refine level, from "Your hoe has been refined to [I]". Written by the mod. */
-    public int hwRefineLevel = 0;
-
-    /** Ability classes learned from the Farming Abilities menu, and the one picked. Written by the mod. */
-    public java.util.Map<String, String> hwAbilityClasses = new java.util.LinkedHashMap<>();
-    public String hwAbilityClass = "";
-
-    public minerefinehud.halloween.RecurringEvent.Saved hwCaravanState = new minerefinehud.halloween.RecurringEvent.Saved();
-
-    public static final HudLayout.Placement DEFAULT_HW_STATS_PLACEMENT = DEFAULT_MINE_PLACEMENT;
-    public static final HudLayout.Placement DEFAULT_HW_PUMPKIN_PLACEMENT = DEFAULT_PROGRESS_PLACEMENT;
-    public static final HudLayout.Placement DEFAULT_HW_ABILITY_PLACEMENT =
-            new HudLayout.Placement(Anchor.CENTER, 0, 30);
-
-    public String hwStatsAnchor = DEFAULT_HW_STATS_PLACEMENT.anchor().name();
-    public int hwStatsX = DEFAULT_HW_STATS_PLACEMENT.offsetX();
-    public int hwStatsY = DEFAULT_HW_STATS_PLACEMENT.offsetY();
-    public String hwPumpkinAnchor = DEFAULT_HW_PUMPKIN_PLACEMENT.anchor().name();
-    public int hwPumpkinX = DEFAULT_HW_PUMPKIN_PLACEMENT.offsetX();
-    public int hwPumpkinY = DEFAULT_HW_PUMPKIN_PLACEMENT.offsetY();
-    public String hwAbilityAnchor = DEFAULT_HW_ABILITY_PLACEMENT.anchor().name();
-    public int hwAbilityX = DEFAULT_HW_ABILITY_PLACEMENT.offsetX();
-    public int hwAbilityY = DEFAULT_HW_ABILITY_PLACEMENT.offsetY();
-
-    public Look hwStatsLook = new Look();
-    public Look hwPumpkinLook = new Look();
-    public Look hwAbilityLook = new Look();
-
-    public HudLayout.Placement hwStatsPlacement() {
-        return new HudLayout.Placement(
-                Anchor.parse(hwStatsAnchor).orElse(DEFAULT_HW_STATS_PLACEMENT.anchor()), hwStatsX, hwStatsY);
-    }
-
-    public void setHwStatsPlacement(HudLayout.Placement p) {
-        hwStatsAnchor = p.anchor().name();
-        hwStatsX = p.offsetX();
-        hwStatsY = p.offsetY();
-    }
-
-    public HudLayout.Placement hwPumpkinPlacement() {
-        return new HudLayout.Placement(
-                Anchor.parse(hwPumpkinAnchor).orElse(DEFAULT_HW_PUMPKIN_PLACEMENT.anchor()), hwPumpkinX, hwPumpkinY);
-    }
-
-    public void setHwPumpkinPlacement(HudLayout.Placement p) {
-        hwPumpkinAnchor = p.anchor().name();
-        hwPumpkinX = p.offsetX();
-        hwPumpkinY = p.offsetY();
-    }
-
-    public HudLayout.Placement hwAbilityPlacement() {
-        return new HudLayout.Placement(
-                Anchor.parse(hwAbilityAnchor).orElse(DEFAULT_HW_ABILITY_PLACEMENT.anchor()), hwAbilityX, hwAbilityY);
-    }
-
-    public void setHwAbilityPlacement(HudLayout.Placement p) {
-        hwAbilityAnchor = p.anchor().name();
-        hwAbilityX = p.offsetX();
-        hwAbilityY = p.offsetY();
-    }
-
-    public minerefinehud.halloween.HalloweenHud.StatsLines hwStatsLines() {
-        return new minerefinehud.halloween.HalloweenHud.StatsLines(hwCandyRate, hwCropRates, hwPerCrop,
-                hwPests, hwCaravan, hwRefine, hwBuildings, hwResurrect);
-    }
-
     // ------------------------------------------------- mining rate, stats, drops
 
-    /** Mined per hour, from the action bar, like the Halloween panel's crops per hour. */
+    /** Mined per hour, from the action bar. */
     public boolean showMiningRate = false;
     /** The rate is what the last this many blocks brought, over the time they took; 1 is the last block alone. */
     public int mineRateBlocks = 10;
@@ -540,6 +486,8 @@ public final class ModConfig {
     public int outpostWarnSeconds = 60;
     /** The last readings, counted forward from. Written by the mod. */
     public minerefinehud.outpost.OutpostTimers.Saved outpostData = new minerefinehud.outpost.OutpostTimers.Saved();
+    /** The outpost schedule's times on a 12-hour clock (2:32 PM) instead of 24-hour (14:32). */
+    public boolean outpostTwelveHour = false;
 
     /** Clear of the other panels' default spots: under the mine panel, and both right corners are taken. */
     public static final HudLayout.Placement DEFAULT_MINING_PLACEMENT =
@@ -564,6 +512,29 @@ public final class ModConfig {
     public int outpostX = DEFAULT_OUTPOST_PLACEMENT.offsetX();
     public int outpostY = DEFAULT_OUTPOST_PLACEMENT.offsetY();
     public Look outpostLook = new Look();
+
+    /** Last few turret level-ups from chat, newest first. */
+    public boolean showTurretLevels = false;
+    public java.util.List<minerefinehud.turret.TurretLevels.Saved> turretLevels = new java.util.ArrayList<>();
+
+    public static final HudLayout.Placement DEFAULT_TURRET_LEVELS_PLACEMENT =
+            new HudLayout.Placement(Anchor.BOTTOM_RIGHT, -4, -48);
+    public String turretLevelsAnchor = DEFAULT_TURRET_LEVELS_PLACEMENT.anchor().name();
+    public int turretLevelsX = DEFAULT_TURRET_LEVELS_PLACEMENT.offsetX();
+    public int turretLevelsY = DEFAULT_TURRET_LEVELS_PLACEMENT.offsetY();
+    public Look turretLevelsLook = new Look();
+
+    public HudLayout.Placement turretLevelsPlacement() {
+        return new HudLayout.Placement(
+                Anchor.parse(turretLevelsAnchor).orElse(DEFAULT_TURRET_LEVELS_PLACEMENT.anchor()),
+                turretLevelsX, turretLevelsY);
+    }
+
+    public void setTurretLevelsPlacement(HudLayout.Placement p) {
+        turretLevelsAnchor = p.anchor().name();
+        turretLevelsX = p.offsetX();
+        turretLevelsY = p.offsetY();
+    }
 
     public String miningAnchor = DEFAULT_MINING_PLACEMENT.anchor().name();
     public int miningX = DEFAULT_MINING_PLACEMENT.offsetX();
@@ -650,11 +621,6 @@ public final class ModConfig {
         return out;
     }
 
-    /** One of the Halloween panels' looks, which the Halloween look replaces. */
-    public boolean isHalloweenLook(Look look) {
-        return look != null && (look == hwStatsLook || look == hwPumpkinLook || look == hwAbilityLook);
-    }
-
     // -------------------------------------------------------------- Reforger
 
     /** The Reforger's countdown in the boss panel, everywhere on the server. */
@@ -663,7 +629,7 @@ public final class ModConfig {
     public boolean reforgerAutoCheck = true;
     /** The alert, with sound, when the Reforger is about to arrive and when it does. */
     public boolean reforgerAlert = true;
-    public minerefinehud.halloween.RecurringEvent.Saved reforgerState = new minerefinehud.halloween.RecurringEvent.Saved();
+    public minerefinehud.boss.RecurringEvent.Saved reforgerState = new minerefinehud.boss.RecurringEvent.Saved();
 
     // --------------------------------------------------------- salvage guard
 
@@ -766,6 +732,10 @@ public final class ModConfig {
         if (sharedIcons == null) {
             sharedIcons = new java.util.LinkedHashMap<>();
         }
+        if (sphinxShops == null) {
+            sphinxShops = new java.util.LinkedHashMap<>();
+        }
+        sphinxShops.entrySet().removeIf(e -> e.getKey() == null || e.getValue() == null);
         if (mineSpots == null) {
             mineSpots = new java.util.LinkedHashMap<>();
         }
@@ -793,85 +763,9 @@ public final class ModConfig {
         if (bossWorlds == null) {
             bossWorlds = new java.util.LinkedHashMap<>();
         }
-        if (hwPumpkinBars == null) {
-            hwPumpkinBars = new java.util.ArrayList<>();
-        }
-        hwPumpkinBars.removeIf(b -> b == null || !(minerefinehud.halloween.PumpkinSet.PIECES.contains(b)
-                || b.equals(minerefinehud.halloween.PumpkinSet.SET)));
-        if (hwPumpkinOwned == null) {
-            hwPumpkinOwned = new java.util.ArrayList<>();
-        }
-        hwPumpkinOwned.removeIf(java.util.Objects::isNull);
-        if (hwPumpkinPrices == null) {
-            hwPumpkinPrices = new java.util.LinkedHashMap<>();
-        }
-        hwPumpkinPrices.values().removeIf(java.util.Objects::isNull);
-        if (hwAbilityClasses == null) {
-            hwAbilityClasses = new java.util.LinkedHashMap<>();
-        }
-        if (hwAbilityClass == null) {
-            hwAbilityClass = "";
-        }
-        if (hwCaravanState == null) {
-            hwCaravanState = new minerefinehud.halloween.RecurringEvent.Saved();
-        }
-        if (hwBuildingData == null) {
-            hwBuildingData = new java.util.LinkedHashMap<>();
-        }
-        hwBuildingData.keySet().removeIf(k -> k == null || k.isBlank());
-        hwBuildingData.values().removeIf(java.util.Objects::isNull);
-        for (minerefinehud.halloween.Buildings.Saved b : hwBuildingData.values()) {
-            if (b.now == null) {
-                b.now = new java.util.ArrayList<>();
-            }
-            if (b.next == null) {
-                b.next = new java.util.ArrayList<>();
-            }
-            b.now.removeIf(g -> g == null || g.stat == null || g.value == null);
-            b.next.removeIf(g -> g == null || g.stat == null || g.value == null);
-            if (b.cost == null) {
-                b.cost = new java.util.LinkedHashMap<>();
-            }
-            b.cost.entrySet().removeIf(e -> e.getKey() == null || e.getValue() == null);
-            if (b.currency == null) {
-                b.currency = "";
-            }
-        }
-        // 1.5.0 also saved the /upgrades menu's stats (Luck, More Damage): no upgrade time, so
-        // not a building. A real one read from its menu has a time; one only known from a
-        // "COMPLETE!" in chat has no time but nothing else either.
-        hwBuildingData.values().removeIf(b -> b.upgradeMs <= 0L && b.upgradeEnd <= 0L
-                && (!b.cost.isEmpty() || !b.now.isEmpty()));
-        if (hwResurrectionData == null) {
-            hwResurrectionData = new minerefinehud.halloween.Resurrection.Saved();
-        }
-        if (hwResurrectionData.cards == null) {
-            hwResurrectionData.cards = new java.util.ArrayList<>();
-        }
-        hwResurrectionData.cards.removeIf(c -> c == null || c.target < 1 || !(c.crops > 0));
-        for (minerefinehud.halloween.Resurrection.Card c : hwResurrectionData.cards) {
-            if (c.hoe == null) {
-                c.hoe = "";
-            }
-            if (c.multiplier == null) {
-                c.multiplier = "";
-            }
-            if (c.unlocks == null) {
-                c.unlocks = "";
-            }
-        }
-        hwResurrectionData.level = Math.max(-1, hwResurrectionData.level);
         if (reforgerState == null) {
-            reforgerState = new minerefinehud.halloween.RecurringEvent.Saved();
+            reforgerState = new minerefinehud.boss.RecurringEvent.Saved();
         }
-        if (Double.isNaN(hwRefineCost) || hwRefineCost < 0) {
-            hwRefineCost = 0.0;
-        }
-        hwRefineLevel = Math.max(0, hwRefineLevel);
-        hwRateMinutes = Math.max(1, Math.min(60, hwRateMinutes));
-        hwStatsLook = fix(hwStatsLook, 1.0);
-        hwPumpkinLook = fix(hwPumpkinLook, 1.0);
-        hwAbilityLook = fix(hwAbilityLook, 1.0);
 
         // The old on/off for the bar is now the bar style "None".
         if (!showProgressBar) {
@@ -927,6 +821,10 @@ public final class ModConfig {
         beaconLook = fix(beaconLook, 1.0);
         beaconWarnSeconds = Math.max(0, Math.min(60, beaconWarnSeconds));
         outpostLook = fix(outpostLook, 1.0);
+        turretLevelsLook = fix(turretLevelsLook, 1.0);
+        if (turretLevels == null) {
+            turretLevels = new java.util.ArrayList<>();
+        }
         menuAccent = Theme.format(Theme.parseOr(menuAccent, 0xFFFFD24A));
         menuBackground = Theme.format(Theme.parseOr(menuBackground, 0xFF182221));
         outpostWarnSeconds = Math.max(0, Math.min(600, outpostWarnSeconds));

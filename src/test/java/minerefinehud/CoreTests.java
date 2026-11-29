@@ -123,8 +123,6 @@ public final class CoreTests {
                 List.of("Coins: 5", "ᴍɪɴᴇʀᴇғɪɴᴇ")));
         assertTrue("no line, no MineRefine", !minerefinehud.server.ServerName.anyMineRefine(List.of()));
         assertTrue("null list", !minerefinehud.server.ServerName.anyMineRefine(null));
-        assertTrue("halloween check agrees",
-                minerefinehud.halloween.HalloweenText.isMineRefineTitle("𝐌𝐢𝐧𝐞𝐑𝐞𝐟𝐢𝐧𝐞"));
     }
 
     private static void serverGateStaysOnUntilTheNextJoin() {
@@ -574,6 +572,29 @@ public final class CoreTests {
                 !ResourcePickups.fromMining(20_000L, 0L, 3_000L));
         assertTrue("gear lore is not a world tag",
                 ResourcePickups.worldTag(List.of("RUINBOUND SHOVEL")).isEmpty());
+
+        // As the server writes it, November 2026: small capitals, some of them Cyrillic ("ѕ").
+        assertEquals("small capitals are a world tag", Optional.of("RUINBOUND"),
+                ResourcePickups.worldTag(List.of("§7ʀᴜɪɴʙᴏᴜɴᴅ")));
+        assertEquals("borrowed letters too", Optional.of("FROSTBOUND"),
+                ResourcePickups.worldTag(List.of("ꜰʀᴏѕᴛʙᴏᴜɴᴅ")));
+        assertTrue("gear lore in small capitals is not one either",
+                ResourcePickups.worldTag(List.of("ʀᴜɪɴʙᴏᴜɴᴅ ʜᴇʟᴍᴇᴛ")).isEmpty());
+        assertTrue("plain words ending in bound are not a world tag",
+                ResourcePickups.worldTag(List.of("Soulbound", "Unbound", "§7Spellbound")).isEmpty());
+        assertEquals("invisible padding after the tag", Optional.of("SIFTBOUND"),
+                ResourcePickups.worldTag(List.of("ꜱɪꜰᴛʙᴏᴜɴᴅ‌‌")));
+
+        // Mined Cloud, then walked to a new mine whose resource has not gone up yet.
+        pickups.observe(List.of(new ResourcePickups.Item("Cloud", List.of("ꜱᴋʏʙᴏᴜɴᴅ"), 1)), catalog);
+        pickups.observe(List.of(new ResourcePickups.Item("Cloud", List.of("ꜱᴋʏʙᴏᴜɴᴅ"), 9)), catalog);
+        assertEquals("the tag is the mined resource's", Optional.of("SKYBOUND"), pickups.lastWorldTagOf("cloud"));
+        assertTrue("and says nothing of another mine", pickups.lastWorldTagOf("Pyramid").isEmpty());
+        pickups.observe(List.of(new ResourcePickups.Item("Bulb", List.of("ꜱɪꜰᴛʙᴏᴜɴᴅ"), 1)), catalog);
+        pickups.observe(List.of(new ResourcePickups.Item("Bulb", List.of("ꜱɪꜰᴛʙᴏᴜɴᴅ"), 4)), catalog);
+        assertEquals("either spelling of the mine", Optional.of("SIFTBOUND"), pickups.lastWorldTagOf("Blub"));
+        pickups.reset();
+        assertTrue("forgotten on relog for its mine too", pickups.lastWorldTagOf("Cloud").isEmpty());
     }
 
     // ------------------------------------------------------------ turrets

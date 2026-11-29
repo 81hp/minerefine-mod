@@ -1,6 +1,6 @@
 package minerefinehud.stats;
 
-import minerefinehud.halloween.HalloweenText;
+import minerefinehud.server.ServerText;
 
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -94,7 +94,7 @@ public final class PlayerStats {
 
     /** Colour codes, small caps and the invisible padding gone. */
     static String plain(String raw) {
-        return HalloweenText.plainLetters(HalloweenText.strip(raw == null ? "" : raw)).trim();
+        return ServerText.plainLetters(ServerText.strip(raw == null ? "" : raw)).trim();
     }
 
     private static String capitalise(String s) {

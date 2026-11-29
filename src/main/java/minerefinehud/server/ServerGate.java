@@ -5,9 +5,8 @@ package minerefinehud.server;
  *
  * Off after joining until the sidebar or tab list names the server, which takes a moment. Once on,
  * it stays on until the player leaves or joins again. The name being gone later says nothing:
- * MineRefine's sidebar is not always its usual one (escorting the Halloween caravan is thought to
- * swap it out), and a mod that went quiet then would miss boss broadcasts and lose its panels in
- * the middle of the game.
+ * MineRefine's sidebar is not always its usual one (an event can swap it out), and a mod that
+ * went quiet then would miss boss broadcasts and lose its panels in the middle of the game.
  *
  * No Minecraft types.
  */

@@ -10,6 +10,7 @@ import minerefinehud.mine.MiningRate;
 import minerefinehud.mine.XpRate;
 import minerefinehud.outpost.OutpostTimers;
 import minerefinehud.stats.PlayerStats;
+import minerefinehud.turret.TurretLevels;
 
 import java.util.List;
 import java.util.Optional;
@@ -26,6 +27,7 @@ public final class ExtrasTests {
     private static final String G = "";
 
     public static void main(String[] args) {
+        sphinxShopIsWhereThePlayerIs();
         drops();
         job();
         dropSpoofs();
@@ -40,7 +42,9 @@ public final class ExtrasTests {
         panels();
         beacon();
         outposts();
+        outpostSchedule();
         xp();
+        turretLevels();
 
         System.out.println();
         System.out.println("passed: " + passed + "   failed: " + failed);
@@ -405,6 +409,69 @@ public final class ExtrasTests {
         eq("and keeps counting", 67.0, r.session("Rosewood"));
     }
 
+    private static void outpostSchedule() {
+        java.time.ZoneId utc = java.time.ZoneOffset.UTC;
+        long m = 60_000L;
+        long h = 60 * m;
+        long cycle = 4 * h + 5 * m;
+        // 10:00 UTC; Ruins read as opening in 4h 32m 40s, Sift in 1h 10m.
+        long now = java.time.ZonedDateTime.of(2026, 11, 13, 10, 0, 0, 0, utc).toInstant().toEpochMilli();
+        OutpostTimers.Saved saved = OutpostTimers.update(null, List.of(
+                new OutpostTimers.Reading("Ruins", 4 * h + 32 * m + 40_000L),
+                new OutpostTimers.Reading("Sift", h + 10 * m)), now);
+
+        List<OutpostTimers.Schedule> s = OutpostTimers.schedule(saved, now, 6);
+        eq("schedule: one row per outpost", 2, s.size());
+        eq("schedule: in menu order", "Ruins", s.get(0).name());
+        eq("schedule: six openings", 6, s.get(0).opens().size());
+        eq("schedule: first is the next opening", now + h + 10 * m, (long) s.get(1).opens().get(0));
+        eq("schedule: then battle plus wait", now + h + 10 * m + cycle, (long) s.get(1).opens().get(1));
+        eq("schedule: sixth", now + h + 10 * m + 5 * cycle, (long) s.get(1).opens().get(5));
+        yes("schedule: not open yet", !s.get(1).openNow());
+
+        List<String> ruins = new java.util.ArrayList<>();
+        for (long t : s.get(0).opens()) {
+            ruins.add(OutpostTimers.timeOfDay(t, utc, false));
+        }
+        eq("schedule: 24-hour, seconds dropped", List.of("14:32", "18:37", "22:42", "02:47", "06:52", "10:57"), ruins);
+        eq("schedule: 12-hour afternoon", "2:32 PM", OutpostTimers.timeOfDay(s.get(0).opens().get(0), utc, true));
+        eq("schedule: 12-hour after midnight", "2:47 AM", OutpostTimers.timeOfDay(s.get(0).opens().get(3), utc, true));
+        long noon = now + 2 * h;
+        long midnight = now + 14 * h;
+        eq("schedule: noon is 12 PM", "12:00 PM", OutpostTimers.timeOfDay(noon, utc, true));
+        eq("schedule: midnight is 12 AM", "12:00 AM", OutpostTimers.timeOfDay(midnight, utc, true));
+        eq("schedule: today", 0L, OutpostTimers.daysAhead(s.get(0).opens().get(2), now, utc));
+        eq("schedule: tomorrow", 1L, OutpostTimers.daysAhead(s.get(0).opens().get(3), now, utc));
+        eq("schedule: the player's own time zone", "15:32",
+                OutpostTimers.timeOfDay(s.get(0).opens().get(0), java.time.ZoneId.of("Europe/Amsterdam"), false));
+
+        // During Sift's battle the opening going on now stays first; after it, the next one.
+        long siftOpens = now + h + 10 * m;
+        List<OutpostTimers.Schedule> during = OutpostTimers.schedule(saved, siftOpens + 2 * m, 6);
+        yes("schedule: open now", during.get(1).openNow());
+        eq("schedule: the battle going on is first", siftOpens, (long) during.get(1).opens().get(0));
+        List<OutpostTimers.Schedule> after = OutpostTimers.schedule(saved, siftOpens + 5 * m, 6);
+        yes("schedule: closed again", !after.get(1).openNow());
+        eq("schedule: battle over, the next one", siftOpens + cycle, (long) after.get(1).opens().get(0));
+        // Counted forward a whole day from one old reading.
+        List<OutpostTimers.Schedule> later = OutpostTimers.schedule(saved, siftOpens + 6 * cycle + h, 6);
+        eq("schedule: counted forward", siftOpens + 7 * cycle, (long) later.get(1).opens().get(0));
+
+        yes("schedule: fresh reading", !OutpostTimers.scheduleStale(saved, now + h));
+        yes("schedule: older than a cycle", OutpostTimers.scheduleStale(saved, now + cycle + 1));
+        yes("schedule: nothing read", OutpostTimers.scheduleStale(null, now));
+        yes("schedule: nothing read, empty", OutpostTimers.scheduleStale(new OutpostTimers.Saved(), now));
+        eq("schedule: no rows", 0, OutpostTimers.schedule(null, now, 6).size());
+        eq("schedule: oldest read", now, OutpostTimers.oldestRead(saved));
+        eq("schedule: none read", 0L, OutpostTimers.oldestRead(null));
+        OutpostTimers.Saved half = OutpostTimers.update(null, List.of(new OutpostTimers.Reading("Sift", h)), now);
+        OutpostTimers.Entry unread = new OutpostTimers.Entry();
+        unread.name = "Ruins";
+        half.outposts.add(0, unread);
+        eq("schedule: one never read is the oldest", 0L, OutpostTimers.oldestRead(half));
+        eq("schedule: zero asked", 0, OutpostTimers.schedule(saved, now, 0).get(0).opens().size());
+    }
+
     /** From the /outpost screenshots, 2026-11-09. */
     private static void xp() {
         yes("xp: read from the mining line",
@@ -751,7 +818,31 @@ public final class ExtrasTests {
         yes("not a world tag", minerefinehud.job.JobWorlds.fromTag("RARE").isEmpty()
                 && minerefinehud.job.JobWorlds.fromTag("BOUND").isEmpty() && minerefinehud.job.JobWorlds.fromTag(null).isEmpty());
         eq("known Sift mine", "Sift", minerefinehud.job.JobWorlds.of("Jade", java.util.Map.of()));
-        eq("learned world wins", "Dunes", minerefinehud.job.JobWorlds.of("Jade", java.util.Map.of("jade", "Dunes")));
+        eq("a known mine keeps its area over a left-over tag", "Sift",
+                minerefinehud.job.JobWorlds.of("Jade", java.util.Map.of("jade", "Sphinx")));
+        eq("learned world places an unlisted mine", "Dunes",
+                minerefinehud.job.JobWorlds.of("Zorp", java.util.Map.of("zorp", "Dunes")));
+        eq("Sphinx Valley mine", "Sphinx Valley", minerefinehud.job.JobWorlds.of("Papyrus", java.util.Map.of()));
+        eq("twelve Sphinx Valley mines, from Pyramid", "Pyramid",
+                minerefinehud.job.JobWorlds.SPHINX_VALLEY.size() == 12 ? minerefinehud.job.JobWorlds.SPHINX_VALLEY.get(0).get(0) : "");
+        eq("areas in order", java.util.List.of("Sift", "Sphinx Valley"),
+                new java.util.ArrayList<>(minerefinehud.job.JobWorlds.AREAS.keySet()));
+        yes("its bosses are not mines", !minerefinehud.job.JobWorlds.known("Anubis", null)
+                && !minerefinehud.job.JobWorlds.known("Sphinx", null) && minerefinehud.job.JobWorlds.known("sarcophagus", null));
+
+        // Shipped spots fill in where the player has not mined, and never move a mined one.
+        minerefinehud.mine.MineSpots spots = new minerefinehud.mine.MineSpots();
+        var mined = new minerefinehud.mine.MineSpots.Spot("minecraft:minerefine", 55_060, 55_200);
+        spots.record("Jade", mined);
+        yes("shipped spots added", spots.importMissing(java.util.Map.of(
+                "jade", new minerefinehud.mine.MineSpots.Spot("minecraft:minerefine", 1, 1),
+                "Pyramid", new minerefinehud.mine.MineSpots.Spot("minecraft:minerefine", 60_059, 60_066))));
+        eq("the mined spot stays", mined, spots.export().get("jade"));
+        yes("a shipped spot places Pyramid", spots.export().containsKey("pyramid"));
+        yes("nothing new the second time", !spots.importMissing(java.util.Map.of(
+                "pyramid", new minerefinehud.mine.MineSpots.Spot("minecraft:minerefine", 0, 0))));
+        yes("no dimension, no spot", !spots.importMissing(java.util.Map.of(
+                "tomb", new minerefinehud.mine.MineSpots.Spot(null, 0, 0))));
         eq("unlisted mine goes to the Sift", "Sift", minerefinehud.job.JobWorlds.of("Petal", null));
         yes("known mines only", minerefinehud.job.JobWorlds.known("Petal", null)
                 && !minerefinehud.job.JobWorlds.known("Great Fruit", java.util.Map.of())
@@ -786,7 +877,173 @@ public final class ExtrasTests {
         eq("remove missing", List.of("a"), JobCalc.removeOne(List.of("a"), "z"));
     }
 
+    // ------------------------------------------------------------ turret levels
+
+    private static void turretLevels() {
+        // UNVERIFIED: the player's description of the line, not copied from the server yet.
+        String jade = "Jade Turret has leveled up to 117 -> Level 118";
+        eq("jade 117->118", Optional.of(new TurretLevels.LevelUp("jade", 117, 118)), TurretLevels.parse(jade));
+        eq("panel label", "jade 117->118", TurretLevels.parse(jade).map(TurretLevels.LevelUp::label).orElse(""));
+        // UNVERIFIED: read off the player's screenshot, so the words are right but the colour codes are not known.
+        eq("full stop at the end", Optional.of(new TurretLevels.LevelUp("honeystone", 0, 1)),
+                TurretLevels.parse("Honeystone Turret has leveled up to 0 -> Level 1."));
+        eq("colour codes and a trailing invisible character",
+                Optional.of(new TurretLevels.LevelUp("jade", 117, 118)),
+                TurretLevels.parse("§eJade Turret §7has leveled up to §e117 §7-> §eLevel 118" + G));
+        eq("zero-width space at the end", Optional.of(new TurretLevels.LevelUp("siftite", 4, 5)),
+                TurretLevels.parse("Siftite Turret has leveled up to 4 -> Level 5​"));
+
+        // UNVERIFIED: no turret this high seen yet; commas as the server writes other big numbers.
+        eq("thousands comma", Optional.of(new TurretLevels.LevelUp("jade", 999, 1000)),
+                TurretLevels.parse("Jade Turret has leveled up to 999 -> Level 1,000"));
+        eq("indented, another message's line", Optional.empty(),
+                TurretLevels.parse(" Jade Turret has leveled up to 117 -> Level 118"));
+
+        eq("no level", Optional.empty(), TurretLevels.parse("Jade Turret has leveled up!"));
+        eq("same level", Optional.empty(), TurretLevels.parse("Jade Turret has leveled up to 118 -> Level 118"));
+        eq("level going down", Optional.empty(), TurretLevels.parse("Jade Turret has leveled up to 118 -> Level 117"));
+        eq("number too big", Optional.empty(),
+                TurretLevels.parse("Jade Turret has leveled up to 99999999999 -> Level 99999999999999"));
+        eq("null", Optional.empty(), TurretLevels.parse(null));
+        eq("empty", Optional.empty(), TurretLevels.parse(""));
+
+        // A player typing the words: chat puts their rank and name first, so it never counts.
+        eq("typed by a player", Optional.empty(),
+                TurretLevels.parse("[★508] ✠:ʀᴜɴɪᴄ:✠ 81hp_: Jade Turret has leveled up to 117 -> Level 118"));
+        eq("typed, no rank", Optional.empty(), TurretLevels.parse("Arreba: Jade Turret has leveled up to 117 -> Level 118"));
+        eq("vanilla chat", Optional.empty(), TurretLevels.parse("<Arreba> Jade Turret has leveled up to 117 -> Level 118"));
+        eq("a whisper", Optional.empty(), TurretLevels.parse("From 81hp_: Jade Turret has leveled up to 117 -> Level 118"));
+        eq("more after it", Optional.empty(),
+                TurretLevels.parse("Jade Turret has leveled up to 117 -> Level 118 lol jk"));
+
+        TurretLevels.Log log = new TurretLevels.Log(new java.util.ArrayList<>());
+        TurretLevels.LevelUp up = new TurretLevels.LevelUp("jade", 117, 118);
+        yes("first one stored", log.add(up, 10_000L));
+        yes("same again within 5 s is not", !log.add(up, 14_999L));
+        eq("stored once", 1, log.saved().size());
+        yes("same again after 5 s is", log.add(up, 15_000L));
+        eq("stored twice", 2, log.saved().size());
+
+        TurretLevels.Log five = new TurretLevels.Log(new java.util.ArrayList<>());
+        for (int i = 0; i < 7; i++) {
+            five.add(new TurretLevels.LevelUp("jade", i, i + 1), i * 10_000L);
+        }
+        eq("only the last 5 kept", 5, five.saved().size());
+        eq("newest first", 7, five.saved().get(0).to);
+        eq("oldest kept", 3, five.saved().get(4).to);
+
+        // A config written by hand or by an older build: too many rows and broken ones.
+        java.util.List<TurretLevels.Saved> old = new java.util.ArrayList<>();
+        for (int i = 0; i < 8; i++) {
+            TurretLevels.Saved s = new TurretLevels.Saved();
+            s.name = i == 1 ? "" : "jade";
+            s.from = i;
+            s.to = i == 2 ? i : i + 1;
+            old.add(s);
+        }
+        old.add(null);
+        TurretLevels.Log loaded = new TurretLevels.Log(old);
+        eq("broken rows dropped, capped at 5", 5, loaded.saved().size());
+        eq("a null list loads", 0, new TurretLevels.Log(null).saved().size());
+    }
+
     // ------------------------------------------------------------------ util
+
+    /**
+     * November 2026, Sphinx Valley: beside a mine's own shop the player is at that mine. Spots are
+     * where the dev stood; Tomb's shop is 10 blocks from where Tomb was mined.
+     */
+    private static void sphinxShopIsWhereThePlayerIs() {
+        var dim = "minecraft:minerefine";
+        var tombShop = Optional.of(new minerefinehud.mine.MineSpots.Spot(dim, 59_958.1, 60_140.4));
+        var miningTomb = Optional.of(new minerefinehud.mine.MineSpots.Spot(dim, 59_968.0, 60_146.0));
+        var atHieroglyph = Optional.of(new minerefinehud.mine.MineSpots.Spot(dim, 59_953.2, 60_083.2));
+        var tomb = Optional.of("Tomb");
+        eq("mining beside Tomb's shop is Tomb", tomb, minerefinehud.mine.MineDetector.atShop(tomb, tombShop, miningTomb));
+        eq("walked on to Hieroglyph, the shop says nothing", Optional.empty(),
+                minerefinehud.mine.MineDetector.atShop(tomb, tombShop, atHieroglyph));
+        eq("just past the reach", Optional.empty(), minerefinehud.mine.MineDetector.atShop(tomb, tombShop,
+                Optional.of(new minerefinehud.mine.MineSpots.Spot(dim, 59_958.1 + 20.5, 60_140.4))));
+        eq("another dimension", Optional.empty(), minerefinehud.mine.MineDetector.atShop(tomb, tombShop,
+                Optional.of(new minerefinehud.mine.MineSpots.Spot("minecraft:overworld", 59_958.1, 60_140.4))));
+        var coalShop = Optional.of(new minerefinehud.mine.MineSpots.Spot("minecraft:overworld", 10, 10));
+        eq("an older area's shop decides nothing: its mines are a block apart", Optional.empty(),
+                minerefinehud.mine.MineDetector.atShop(Optional.of("Coal"), coalShop, coalShop));
+        eq("nor the Sift's", Optional.empty(),
+                minerefinehud.mine.MineDetector.atShop(Optional.of("Jade"), coalShop, coalShop));
+        eq("no shop opened", Optional.empty(),
+                minerefinehud.mine.MineDetector.atShop(Optional.empty(), Optional.empty(), miningTomb));
+        eq("position unknown", Optional.empty(), minerefinehud.mine.MineDetector.atShop(tomb, tombShop, Optional.empty()));
+        yes("all twelve are Sphinx Valley's", minerefinehud.job.JobWorlds.SPHINX_VALLEY.stream()
+                .allMatch(g -> minerefinehud.mine.MineDetector.inSphinxValley(g.get(0))));
+        yes("a guessed spelling too", minerefinehud.mine.MineDetector.inSphinxValley("sarcophagus"));
+        yes("not an older mine", !minerefinehud.mine.MineDetector.inSphinxValley("Rubble")
+                && !minerefinehud.mine.MineDetector.inSphinxValley("Jade") && !minerefinehud.mine.MineDetector.inSphinxValley(null));
+
+        // Every shop opened is kept, each where it was opened.
+        var shops = new java.util.LinkedHashMap<String, minerefinehud.mine.MineSpots.Spot>();
+        shops.put("Hieroglyph", atHieroglyph.get());
+        shops.put("Tomb", tombShop.get());
+        eq("at Tomb's shop, Tomb", tomb, minerefinehud.mine.MineDetector.atShop(shops, null, miningTomb));
+        eq("at Hieroglyph's, Hieroglyph", Optional.of("Hieroglyph"), minerefinehud.mine.MineDetector.atShop(shops, null,
+                Optional.of(new minerefinehud.mine.MineSpots.Spot(dim, 59_960.0, 60_090.0))));
+        eq("between them, neither", Optional.empty(), minerefinehud.mine.MineDetector.atShop(shops, null,
+                Optional.of(new minerefinehud.mine.MineSpots.Spot(dim, 59_955.0, 60_112.0))));
+        eq("none opened", Optional.empty(), minerefinehud.mine.MineDetector.atShop(java.util.Map.of(), null, miningTomb));
+        // Michonne's case: Cobra's face towards Limestone, Limestone's shop 20 off, Cobra's 19.
+        var limestoneShop = new minerefinehud.mine.MineSpots.Spot(dim, 60_158.3, 60_120.9);
+        var cobraShop = new minerefinehud.mine.MineSpots.Spot(dim, 60_116.7, 60_125.3);
+        var between = Optional.of(new minerefinehud.mine.MineSpots.Spot(dim, 60_138.0, 60_123.0));
+        eq("near two shops, neither", Optional.empty(), minerefinehud.mine.MineDetector.atShop(
+                java.util.Map.of("Limestone", limestoneShop, "Cobra", cobraShop), null, between));
+        eq("nor with only the neighbour's opened, when its mine's spot is as near", Optional.empty(),
+                minerefinehud.mine.MineDetector.atShop(java.util.Map.of("Limestone", limestoneShop),
+                        java.util.Map.of("cobra", cobraShop), between));
+        eq("clearly at Cobra's", Optional.of("Cobra"), minerefinehud.mine.MineDetector.atShop(
+                java.util.Map.of("Limestone", limestoneShop, "Cobra", cobraShop), java.util.Map.of("cobra", cobraShop),
+                Optional.of(new minerefinehud.mine.MineSpots.Spot(dim, 60_112.0, 60_128.0))));
+        eq("an older area's spot nearby does not count", Optional.of("Cobra"), minerefinehud.mine.MineDetector.atShop(
+                java.util.Map.of("Cobra", cobraShop), java.util.Map.of("rubble", new minerefinehud.mine.MineSpots.Spot(dim, 60_113.0, 60_127.0)),
+                Optional.of(new minerefinehud.mine.MineSpots.Spot(dim, 60_112.0, 60_128.0))));
+        shops.put("Coal", miningTomb.get());
+        eq("an older area's name in the list is ignored", tomb, minerefinehud.mine.MineDetector.atShop(shops, null, miningTomb));
+
+        // What the client then does with a block mined there.
+        String sandstone = "block/chiseled_sandstone";
+        minerefinehud.mine.MiningBlocks blocks = new minerefinehud.mine.MiningBlocks();
+        blocks.teach(sandstone, "Hieroglyph");
+        yes("filed as Hieroglyph's, mined at Tomb's shop: shared", blocks.fileAtShop(sandstone, "Tomb", null));
+        eq("both mines kept", List.of("Hieroglyph", "Tomb"), blocks.shared().get(sandstone));
+        yes("and no longer one mine's", blocks.lookup(sandstone, null).isEmpty());
+        yes("again changes nothing", !blocks.fileAtShop(sandstone, "Tomb", null));
+        yes("an icon two other mines share gains the shop's", blocks.fileAtShop(sandstone, "Cobra", null));
+        eq("all three kept", List.of("Hieroglyph", "Tomb", "Cobra"), blocks.shared().get(sandstone));
+
+        minerefinehud.mine.MiningBlocks fresh = new minerefinehud.mine.MiningBlocks();
+        yes("a block nothing names is the shop's mine's", fresh.fileAtShop("block/polished_granite", "Obelisk", null));
+        eq("learned as Obelisk's", "Obelisk", fresh.lookup("block/polished_granite", null).orElseThrow().mine());
+        yes("a second one too, though Obelisk has an icon", fresh.fileAtShop("block/red_terracotta", "Obelisk", null));
+        eq("both are Obelisk's", "Obelisk", fresh.lookup("block/red_terracotta", null).orElseThrow().mine());
+        yes("its own block at its own shop changes nothing", !fresh.fileAtShop("block/polished_granite", "Obelisk", null));
+
+        minerefinehud.mine.MiningBlocks guessed = new minerefinehud.mine.MiningBlocks();
+        guessed.inferFromBalances("block/gold_block", 1_000_000_000L, java.util.Map.of("sarcophagus", 1_000_000_000L));
+        eq("a guess from a close balance", "sarcophagus", guessed.lookup("block/gold_block", null).orElseThrow().mine());
+        yes("is replaced at the right shop", guessed.fileAtShop("block/gold_block", "Obelisk", null));
+        eq("not kept beside it", "Obelisk", guessed.lookup("block/gold_block", null).orElseThrow().mine());
+        yes("nor shared", guessed.shared().isEmpty());
+
+        minerefinehud.mine.MiningBlocks other = new minerefinehud.mine.MiningBlocks();
+        other.teach("block/cobblestone", "Rubble");
+        yes("an older area's block mined at a Sphinx shop is shared", other.fileAtShop("block/cobblestone", "Tomb", null));
+        eq("Rubble kept", List.of("Rubble", "Tomb"), other.shared().get("block/cobblestone"));
+        yes("a verified Sift block is left alone", !other.fileAtShop("block/cherry_log", "Tomb", null));
+        yes("an older area's shop does nothing", !other.fileAtShop("block/sandstone", "Rubble", null));
+        other.markShared("block/calcite", List.of("Platinum", "Cloudite"));
+        yes("an icon other areas share gains the Sphinx mine (the dev's calcite)",
+                other.fileAtShop("block/calcite", "Limestone", null));
+        eq("theirs kept", List.of("Platinum", "Cloudite", "Limestone"), other.shared().get("block/calcite"));
+    }
 
     private static void eq(String what, Object expected, Object actual) {
         if (expected == null ? actual == null : expected.equals(actual)) pass(what); else fail(what, expected, actual);

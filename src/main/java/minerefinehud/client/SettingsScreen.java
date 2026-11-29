@@ -17,6 +17,7 @@ import net.minecraft.client.input.MouseButtonInfo;
 import net.minecraft.network.chat.Component;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.Locale;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
@@ -45,7 +46,7 @@ public final class SettingsScreen extends Screen {
 
     private enum Tab {
         GENERAL("General"), STYLE("Style"), COLOURS("Colours"), PANELS("Panels"), MINE("Mine"),
-        BOSSES("Bosses"), PROGRESS("Progress"), HALLOWEEN("Halloween"), EXTRAS("Extras"), TIMERS("Timers");
+        BOSSES("Bosses"), PROGRESS("Progress"), EXTRAS("Extras"), TIMERS("Timers");
 
         final String label;
 
@@ -56,9 +57,7 @@ public final class SettingsScreen extends Screen {
 
     /** Example panels to preview the looks on, from {@code SamplePanels}. */
     public record Previews(List<HudModel.Line> mine, List<HudModel.Line> bosses, List<HudModel.Line> progress,
-                           List<HudModel.Line> alert, List<HudModel.Line> halloween,
-                           List<HudModel.Line> pumpkin, List<HudModel.Line> abilities,
-                           List<HudModel.Line> mining, List<HudModel.Line> stats, List<HudModel.Line> drops,
+                           List<HudModel.Line> alert, List<HudModel.Line> mining, List<HudModel.Line> stats, List<HudModel.Line> drops,
                            List<HudModel.Line> beacon, List<HudModel.Line> outposts) {}
 
     private static final int COLUMN_WIDTH = 150;
@@ -87,10 +86,6 @@ public final class SettingsScreen extends Screen {
     /** Saves and nudges the HUD to recompute, called after every change. */
     private final Runnable onChange;
     private final Runnable openPositions;
-    private final Runnable openHalloweenPositions;
-    private final Runnable resetHalloweenRates;
-    /** Pumpkin pieces the player has, which get no bar. */
-    private final Supplier<java.util.Set<String>> pumpkinOwned;
     private final Supplier<Previews> previews;
     /** Every boss that can be picked to watch. */
     private final Supplier<List<String>> bossNames;
@@ -104,6 +99,16 @@ public final class SettingsScreen extends Screen {
     private boolean confirmBossReset;
     /** The bosses were just reset: the button says so until the screen is left. */
     private boolean bossesReset;
+    /** Forgets what was learned for one Sphinx Valley mine, or every one when empty. */
+    private final java.util.function.Consumer<Optional<String>> resetSphinx;
+    /** Which Sphinx Valley mine the reset is for: 0 for all of them, else its place in the list + 1. */
+    private int sphinxPick;
+    /** "Reset config" was clicked once: the next click asks for it. */
+    private boolean confirmConfigReset;
+    /** The Sphinx reset was clicked once: the next click forgets. */
+    private boolean confirmSphinxReset;
+    /** What was just reset, for the button to say so until something else is picked. */
+    private String sphinxResetDone;
 
     private Tab tab = Tab.GENERAL;
 
@@ -154,21 +159,19 @@ public final class SettingsScreen extends Screen {
     private int panelIndex;
 
     public SettingsScreen(Screen parent, ModConfig config, Runnable onChange, Runnable openPositions,
-                          Runnable openHalloweenPositions, Runnable resetHalloweenRates,
-                          Supplier<java.util.Set<String>> pumpkinOwned, Supplier<Previews> previews,
-                          Supplier<List<String>> bossNames, ExtrasClient extras, Runnable resetBosses) {
+                          Supplier<Previews> previews,
+                          Supplier<List<String>> bossNames, ExtrasClient extras, Runnable resetBosses,
+                          java.util.function.Consumer<Optional<String>> resetSphinx) {
         super(Component.literal("MineRefine HUD settings"));
         this.parent = parent;
         this.config = config;
         this.onChange = onChange;
         this.openPositions = openPositions;
-        this.openHalloweenPositions = openHalloweenPositions;
-        this.resetHalloweenRates = resetHalloweenRates;
-        this.pumpkinOwned = pumpkinOwned;
         this.previews = previews;
         this.bossNames = bossNames;
         this.extras = extras;
         this.resetBosses = resetBosses;
+        this.resetSphinx = resetSphinx;
     }
 
     /** The menu's accent colour, from the setting. */
@@ -277,7 +280,6 @@ public final class SettingsScreen extends Screen {
             case MINE -> mine();
             case BOSSES -> bosses();
             case PROGRESS -> progress();
-            case HALLOWEEN -> halloween();
             case EXTRAS -> extras();
             case TIMERS -> timers();
         }
@@ -298,6 +300,8 @@ public final class SettingsScreen extends Screen {
         tab = t;
         confirmWipe = false;
         confirmBossReset = false;
+        confirmSphinxReset = false;
+        confirmConfigReset = false;
         scroll = 0;
         rebuildWidgets();
     }
@@ -374,7 +378,19 @@ public final class SettingsScreen extends Screen {
                         Compat.setScreen(this.minecraft, new JobScreen(this, config, onChange));
                     }
                 })
-                .bounds(x(0), y(7), COLUMN_WIDTH * 2 + 10, 20).build());
+                .bounds(x(0), y(7), COLUMN_WIDTH, 20).build());
+        // Beside the job calculator: row 3 holds Only on MineRefine and the salvage guard.
+        Button schedule = addRenderableWidget(Button.builder(Component.literal("Outpost schedule..."), b -> {
+                    onChange.run();
+                    if (this.minecraft != null) {
+                        Compat.setScreen(this.minecraft, new OutpostScheduleScreen(this, config, onChange,
+                                extras::requestOutposts));
+                    }
+                })
+                .bounds(x(1), y(7), COLUMN_WIDTH, 20).build());
+        schedule.setTooltip(Tooltip.create(Component.literal("When each outpost opens over the next day, "
+                + "in your own clock. Uses the times read from /outpost; if there are none or they are old, "
+                + "/outpost is read once you are back in the game.")));
     }
 
     private void mine() {
@@ -385,6 +401,40 @@ public final class SettingsScreen extends Screen {
         toggle(0, 2, "Charm", () -> config.showCharm, v -> config.showCharm = v);
         toggle(1, 2, "Mine total", () -> config.showMineTotal, v -> config.showMineTotal = v);
         toggle(0, 3, "Item in hand", () -> config.showHeldUpgrade, v -> config.showHeldUpgrade = v);
+
+        // Only some players' Sphinx Valley data was filed under the wrong mines (before 1.7.0),
+        // so it is theirs to reset, one mine or all, rather than done for everyone.
+        List<String> sphinx = new java.util.ArrayList<>();
+        minerefinehud.job.JobWorlds.SPHINX_VALLEY.forEach(sphinx::addAll);
+        sphinxPick = Math.floorMod(sphinxPick, sphinx.size() + 1);
+        String picked = sphinxPick == 0 ? "All Sphinx Valley" : sphinx.get(sphinxPick - 1);
+        Button pick = addRenderableWidget(Button.builder(Component.literal("Reset: " + picked), b -> {
+                    sphinxPick = (sphinxPick + 1) % (sphinx.size() + 1);
+                    confirmSphinxReset = false;
+                    sphinxResetDone = null;
+                    rebuildWidgets();
+                })
+                .bounds(x(0), y(5), COLUMN_WIDTH, 20).build());
+        pick.setTooltip(Tooltip.create(Component.literal("Which Sphinx Valley mine to reset. Click to pick "
+                + "another; all of them is first.")));
+        String resetLabel = picked.equals(sphinxResetDone) ? "Done: open its shop"
+                : confirmSphinxReset ? "Click again to reset" : "Reset learned mine";
+        Button reset = addRenderableWidget(Button.builder(Component.literal(resetLabel), b -> {
+                    if (confirmSphinxReset) {
+                        resetSphinx.accept(sphinxPick == 0 ? Optional.empty() : Optional.of(picked));
+                        confirmSphinxReset = false;
+                        sphinxResetDone = picked;
+                    } else {
+                        confirmSphinxReset = true;
+                        sphinxResetDone = null;
+                    }
+                    rebuildWidgets();
+                })
+                .bounds(x(1), y(5), COLUMN_WIDTH, 20).build());
+        reset.setTooltip(Tooltip.create(Component.literal("For when a Sphinx Valley mine shows as another one "
+                + "or as unknown. Forgets which blocks, place and balance were learned for it, and nothing "
+                + "else: other mines and areas, settings and prices stay. Then open that mine's shop and "
+                + "mine near it to learn it again. Asks twice.")));
     }
 
     private void bosses() {
@@ -571,11 +621,43 @@ public final class SettingsScreen extends Screen {
                 .bounds(x(1), y(6), COLUMN_WIDTH, 20).build());
         wipe.setTooltip(Tooltip.create(Component.literal("Forgets every drop ever counted. Asks twice.")));
 
-        addRenderableWidget(Button.builder(Component.literal("Move and resize panels..."), b -> {
-                    onChange.run();
-                    openPositions.run();
+        // Below the rest, or on a window too short for a ninth row, where "Move and resize
+        // panels..." was: the General tab has that one too.
+        boolean roomBelow = y(8) + 20 <= contentBottom();
+        if (roomBelow) {
+            addRenderableWidget(Button.builder(Component.literal("Move and resize panels..."), b -> {
+                        onChange.run();
+                        openPositions.run();
+                    })
+                    .bounds(x(0), y(7), COLUMN_WIDTH, 20).build());
+        }
+        java.nio.file.Path dir = net.fabricmc.loader.api.FabricLoader.getInstance().getConfigDir()
+                .resolve(MinerefineHudClient.MOD_ID);
+        boolean resetAsked = ConfigReset.marked(dir);
+        String resetLabel = resetAsked ? "Restart to reset" : confirmConfigReset ? "Click again" : "Reset config";
+        Button reset = addRenderableWidget(Button.builder(Component.literal(resetLabel), b -> {
+                    if (resetAsked) {
+                        ConfigReset.mark(dir, false);
+                    } else if (confirmConfigReset) {
+                        ConfigReset.mark(dir, true);
+                        confirmConfigReset = false;
+                    } else {
+                        confirmConfigReset = true;
+                    }
+                    rebuildWidgets();
                 })
-                .bounds(x(0), y(7), COLUMN_WIDTH * 2 + 10, 20).build());
+                .bounds(x(0), roomBelow ? y(8) : y(7),
+                        roomBelow ? COLUMN_WIDTH * 2 + 10 : COLUMN_WIDTH, 20).build());
+        reset.setTooltip(Tooltip.create(Component.literal(resetAsked
+                ? "The config is reset the next time Minecraft starts. Click to take it back."
+                : "Starts the mod over as on a fresh install: every setting, panel position and everything "
+                + "learned about mines goes, in every area. Prices read from shops and boss timers stay. "
+                + "Happens the next time Minecraft starts; until then a click takes it back. The old file "
+                + "is kept beside it as config.json.before-reset-<date>. Asks twice.")));
+        Button levels = toggleAt(x(1), y(7), "Turret levels",
+                () -> config.showTurretLevels, v -> config.showTurretLevels = v);
+        levels.setTooltip(Tooltip.create(Component.literal(
+                "The last 5 turret level-ups from chat, like jade 117->118.")));
     }
 
     /** The two countdown panels, Beacon Mine and the outposts. By Arreba. */
@@ -654,126 +736,6 @@ public final class SettingsScreen extends Screen {
     private String watchLabel() {
         int n = config.watchedBosses.size();
         return n == 0 ? "Choose bosses..." : "Watching " + n + (n == 1 ? " boss..." : " bosses...");
-    }
-
-    /**
-     * Seven rows, some split in four, so it all clears the Done button at GUI scale 4 on a 1080p
-     * screen.
-     */
-    private void halloween() {
-        // Two buttons to a column, so the small buttons line up with the full-width ones above.
-        int quarter = (COLUMN_WIDTH - QUARTER_GAP) / 2;
-
-        toggleAt(quarterX(0, quarter), y(0), quarter, "Panels", () -> config.halloweenEnabled,
-                v -> config.halloweenEnabled = v);
-        Button spooky = toggleAt(quarterX(1, quarter), y(0), quarter, "Spooky", () -> config.hwSpooky,
-                v -> config.hwSpooky = v);
-        spooky.setTooltip(Tooltip.create(Component.literal("The Halloween panels in their own orange and "
-                + "purple look, with crop icons. Off, they follow the Style and Colours tabs.")));
-        addRenderableWidget(Button.builder(Component.literal("Move Halloween panels..."), b -> {
-                    onChange.run();
-                    openHalloweenPositions.run();
-                })
-                .bounds(x(1), y(0), COLUMN_WIDTH, 20).build());
-
-        toggle(0, 1, "Candy per hour", () -> config.hwCandyRate, v -> config.hwCandyRate = v);
-        cycle(1, 1, "Rates over", () -> config.hwRateMinutes, v -> config.hwRateMinutes = v,
-                new int[] { 5, 10, 15, 30, 60 }, v -> v + " min");
-        toggle(0, 2, "Crops per hour", () -> config.hwCropRates, v -> config.hwCropRates = v);
-        toggleAt(quarterX(2, quarter), y(2), quarter, "Each crop", () -> config.hwPerCrop,
-                v -> config.hwPerCrop = v);
-        Button resurrect = toggleAt(quarterX(3, quarter), y(2), quarter, "Resurrect", () -> config.hwResurrect,
-                v -> config.hwResurrect = v);
-        resurrect.setTooltip(Tooltip.create(Component.literal("A bar toward your next resurrection: the crops "
-                + "you hold against its cost, and the hoe it needs. Open the Resurrection menu once to read "
-                + "the cost. Hidden after the last one.")));
-
-        toggleAt(quarterX(0, quarter), y(3), quarter, "Pests", () -> config.hwPests, v -> config.hwPests = v);
-        toggleAt(quarterX(1, quarter), y(3), quarter, "Caravan", () -> config.hwCaravan, v -> config.hwCaravan = v);
-        Button alert = toggleAt(quarterX(2, quarter), y(3), quarter, "Alert", () -> config.hwCaravanReminder,
-                v -> config.hwCaravanReminder = v);
-        alert.setTooltip(Tooltip.create(Component.literal("A reminder, with the boss reminder's sound, "
-                + "in the minute before the caravan leaves.")));
-        addRenderableWidget(Button.builder(Component.literal("Reset rates"), b -> resetHalloweenRates.run())
-                .bounds(quarterX(3, quarter), y(3), quarter, 20).build());
-
-        toggleAt(quarterX(0, quarter), y(4), quarter, "Abilities", () -> config.hwAbilities,
-                v -> config.hwAbilities = v);
-        Button readySound = toggleAt(quarterX(1, quarter), y(4), quarter, "Sound", () -> config.hwAbilitySound,
-                v -> config.hwAbilitySound = v);
-        readySound.setTooltip(Tooltip.create(Component.literal("A chime when a farming ability is ready again.")));
-        Button buildingBars = toggleAt(quarterX(2, quarter), y(4), quarter, "Buildings", () -> config.hwBuildings,
-                v -> config.hwBuildings = v);
-        buildingBars.setTooltip(Tooltip.create(Component.literal("A bar for each building's next level, "
-                + "read when you open its menu, and a countdown while it upgrades. Maxed buildings are hidden.")));
-        Button bell = toggleAt(quarterX(3, quarter), y(4), quarter, "Bell", () -> config.hwBuildingSound,
-                v -> config.hwBuildingSound = v);
-        bell.setTooltip(Tooltip.create(Component.literal("A bell when a building upgrade finishes.")));
-
-        // Pumpkin set bars; a piece already owned gets no bar.
-        java.util.Set<String> owned = pumpkinOwned.get();
-        List<String> pieces = minerefinehud.halloween.PumpkinSet.PIECES;
-        for (int i = 0; i < pieces.size(); i++) {
-            String piece = pieces.get(i);
-            String shortName = switch (piece) {
-                case "Chestplate" -> "Chest";
-                case "Leggings" -> "Legs";
-                default -> piece;
-            };
-            if (owned.contains(piece)) {
-                Button b = Button.builder(Component.literal(shortName + ": owned"), w -> { })
-                        .bounds(quarterX(i, quarter), y(5), quarter, 20).build();
-                b.active = false;
-                addRenderableWidget(b);
-                continue;
-            }
-            pumpkinToggle(quarterX(i, quarter), y(5), quarter, piece, shortName);
-        }
-        Button set = pumpkinToggle(quarterX(0, quarter), y(6), quarter, minerefinehud.halloween.PumpkinSet.SET, "Set");
-        set.setTooltip(Tooltip.create(Component.literal("One bar for every pumpkin piece you do not have yet.")));
-        addRenderableWidget(Button.builder(Component.literal(barsLabel()), b -> {
-                    config.hwPumpkinDetailed = !config.hwPumpkinDetailed;
-                    b.setMessage(Component.literal(barsLabel()));
-                    onChange.run();
-                })
-                .bounds(quarterX(1, quarter), y(6), quarter, 20).build());
-
-        labels.add(new Label("Refine cost", x(1), y(6) + 6));
-        EditBox refine = field(x(1) + 66, y(6), COLUMN_WIDTH - 66,
-                config.hwRefineCost > 0 ? minerefinehud.halloween.HalloweenHud.amount(config.hwRefineCost).replace(",", "") : "",
-                8, s -> s.matches("[0-9]*\\.?[0-9]*"),
-                s -> {
-                    try {
-                        config.hwRefineCost = s.isEmpty() ? 0.0 : Math.max(0.0, Double.parseDouble(s));
-                        onChange.run();
-                    } catch (NumberFormatException ignored) {
-                        // Half-typed; keep the last good value.
-                    }
-                });
-        refine.setTooltip(Tooltip.create(Component.literal("Candy your next hoe refine costs. Read by itself "
-                + "when the refiner shows a candy price; empty hides the refine bar.")));
-        addRenderableWidget(refine);
-    }
-
-    private String barsLabel() {
-        return "Bars: " + (config.hwPumpkinDetailed ? "full" : "short");
-    }
-
-    private static final int QUARTER_GAP = 4;
-
-    /** Left edge of one of four equal buttons across both columns, two in each. */
-    private int quarterX(int i, int quarter) {
-        return x(i / 2) + (i % 2) * (quarter + QUARTER_GAP);
-    }
-
-    private Button pumpkinToggle(int x, int y, int width, String bar, String label) {
-        java.util.function.BooleanSupplier on = () -> config.hwPumpkinBars.contains(bar);
-        return toggleAt(x, y, width, label, on, v -> {
-            config.hwPumpkinBars.remove(bar);
-            if (v) {
-                config.hwPumpkinBars.add(bar);
-            }
-        });
     }
 
     private void progress() {
@@ -1261,14 +1223,12 @@ public final class SettingsScreen extends Screen {
                 new PanelEntry("Bosses", config.bossLook, 1.0, Previews::bosses),
                 new PanelEntry("Progress", config.progressLook, 1.0, Previews::progress),
                 new PanelEntry("Reminder", config.alertLook, 2.0, Previews::alert),
-                new PanelEntry("Halloween", config.hwStatsLook, 1.0, Previews::halloween),
-                new PanelEntry("Pumpkin set", config.hwPumpkinLook, 1.0, Previews::pumpkin),
-                new PanelEntry("Abilities", config.hwAbilityLook, 1.0, Previews::abilities),
                 new PanelEntry("Mining", config.miningLook, 1.0, Previews::mining),
                 new PanelEntry("Stats", config.statsLook, 1.0, Previews::stats),
                 new PanelEntry("Rare drops", config.dropsLook, 1.0, Previews::drops),
                 new PanelEntry("Beacon Mine", config.beaconLook, 1.0, Previews::beacon),
-                new PanelEntry("Outposts", config.outpostLook, 1.0, Previews::outposts));
+                new PanelEntry("Outposts", config.outpostLook, 1.0, Previews::outposts),
+                new PanelEntry("Turret levels", config.turretLevelsLook, 1.0, p -> TurretLevelsClient.sample()));
     }
 
     /** Each panel's own background and size, with that panel drawn as it will look. */

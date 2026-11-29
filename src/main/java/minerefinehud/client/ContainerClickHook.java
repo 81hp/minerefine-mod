@@ -8,7 +8,7 @@ import minerefinehud.turret.SalvageGuard;
  * on a menu screen, from the second mixin, so a click can be told from the ones the game adds.
  *
  * Every way of moving an item ends in that handler: a mouse click, a shift-click, a hotbar key,
- * the drop key, another mod's inventory shortcuts. Like {@link DropKeyHook}, the listener lives
+ * the drop key, another mod's inventory shortcuts. Like {@link ActionBarHook}, the listener lives
  * here because a mixin package may hold only mixins. Anything it throws lets the click through:
  * a broken guard must never lock the player out of their inventory.
  *

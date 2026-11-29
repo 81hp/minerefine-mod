@@ -19,7 +19,7 @@ import java.util.function.Supplier;
 /**
  * Where the job calculator and the price lookup get the mines and their prices, by Arreba: the
  * same catalog and shop prices the Mine panel uses. Mines added after the bundled data (the
- * Sift's) are found from the shop prices the mod has read, grouped by the dimension it learned.
+ * Sift's, Sphinx Valley's) are found from the shop prices the mod has read, grouped by the dimension it learned.
  * The client sets it once at start-up.
  */
 final class JobSource {
@@ -72,22 +72,25 @@ final class JobSource {
             }
         }
         java.util.Set<String> shops = prices.knownMines();
-        LinkedHashSet<String> sift = new LinkedHashSet<>();
-        for (List<String> group : JobWorlds.SIFT) {
-            // The spelling the shop uses if it has been read, else the first.
-            String spelling = group.stream().filter(n -> shops.contains(n.toLowerCase(Locale.ROOT)))
-                    .findFirst().orElse(group.get(0));
-            for (String n : group) {
-                sift.add(n.toLowerCase(Locale.ROOT));
-            }
-            String key = spelling.toLowerCase(Locale.ROOT);
-            if (!seen.contains(key) && cat.byName(spelling).isEmpty()) {
-                out.add(new Item(spelling, "Sift", Optional.empty(), key));
+        // The areas added after the data (the Sift, Sphinx Valley), listed before a shop is read.
+        LinkedHashSet<String> listed = new LinkedHashSet<>();
+        for (Map.Entry<String, List<List<String>>> area : JobWorlds.AREAS.entrySet()) {
+            for (List<String> group : area.getValue()) {
+                // The spelling the shop uses if it has been read, else the first.
+                String spelling = group.stream().filter(n -> shops.contains(n.toLowerCase(Locale.ROOT)))
+                        .findFirst().orElse(group.get(0));
+                for (String n : group) {
+                    listed.add(n.toLowerCase(Locale.ROOT));
+                }
+                String key = spelling.toLowerCase(Locale.ROOT);
+                if (!seen.contains(key) && cat.byName(spelling).isEmpty()) {
+                    out.add(new Item(spelling, area.getKey(), Optional.empty(), key));
+                }
             }
         }
         // Any other mine only the shop knows is listed once the player has mined in it.
         for (String known : shops) {
-            if (seen.contains(known) || sift.contains(known) || cat.boss(known).isPresent()
+            if (seen.contains(known) || listed.contains(known) || cat.boss(known).isPresent()
                     || cat.byName(known).isPresent() || !learned.get().containsKey(known) || !isMine(known)) {
                 continue;
             }

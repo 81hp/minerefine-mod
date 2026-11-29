@@ -9,7 +9,6 @@
     "ContainerPacketMixin",
     "ContainerPressMixin",
     "InGameHudMixin",
-    "LocalPlayerDropMixin",
     "TabListMixin"
   ],
   "injectors": {

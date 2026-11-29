@@ -48,17 +48,26 @@ public final class ResourcePickups {
     /** World tag of the resource that last went up, e.g. "RUINBOUND". */
     private Optional<String> lastWorldTag = Optional.empty();
 
+    /** The resource that tag came from, e.g. "Relic". */
+    private String lastTaggedResource = "";
+
     /**
      * The single-word world tag in an item's lore, such as "RUINBOUND". It names the dimension
      * even for a mine the data does not list, which is what lets bosses be grouped by dimension
      * in a world added after the spreadsheet.
+     *
+     * The server writes it in small capitals, "ʀᴜɪɴʙᴏᴜɴᴅ" (gear: "ʀᴜɪɴʙᴏᴜɴᴅ ʜᴇʟᴍᴇᴛ"), so it is
+     * read as plain letters. Matched as plain capitals only, it was never found in game.
      */
     public static Optional<String> worldTag(List<String> lore) {
         if (lore == null) {
             return Optional.empty();
         }
         for (String line : lore) {
-            String l = FORMATTING.matcher(line == null ? "" : line).replaceAll("").trim();
+            // UNVERIFIED: a resource's tag line is taken to be the tag alone, as gear's is the tag
+            // and the gear word; only gear lore has been seen in small capitals.
+            String l = minerefinehud.server.ServerText.smallCapsAsCapitals(
+                    minerefinehud.server.ServerText.strip(line));
             if (WORLD_TAG.matcher(l).matches()) {
                 return Optional.of(l);
             }
@@ -103,6 +112,19 @@ public final class ResourcePickups {
     }
 
     public Optional<String> lastWorldTag() {
+        return lastWorldTag;
+    }
+
+    /**
+     * The world tag of the resource that last went up, only if that resource is this mine's.
+     * The tag stays until another tagged resource rises, so after mining Siftite and walking to
+     * Pyramid it still said the Sift, and Pyramid was filed there.
+     */
+    public Optional<String> lastWorldTagOf(String mine) {
+        if (mine == null || mine.isBlank() || lastTaggedResource.isEmpty() || !minerefinehud.job.JobWorlds
+                .canonical(lastTaggedResource).equals(minerefinehud.job.JobWorlds.canonical(mine))) {
+            return Optional.empty();
+        }
         return lastWorldTag;
     }
 
@@ -186,6 +208,7 @@ public final class ResourcePickups {
         }
         if (best != null && tags.containsKey(best)) {
             lastWorldTag = Optional.of(tags.get(best));
+            lastTaggedResource = best;
         }
         return Optional.ofNullable(best);
     }
@@ -209,5 +232,6 @@ public final class ResourcePickups {
     public void reset() {
         baseline = null;
         lastWorldTag = Optional.empty();
+        lastTaggedResource = "";
     }
 }

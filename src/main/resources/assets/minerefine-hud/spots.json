@@ -1,0 +1,112 @@
+{
+  "pyramid": {
+    "dimension": "minecraft:minerefine",
+    "x": 60058.7,
+    "z": 60066.1
+  },
+  "dune": {
+    "dimension": "minecraft:minerefine",
+    "x": 60132.7,
+    "z": 60060.8
+  },
+  "limestone": {
+    "dimension": "minecraft:minerefine",
+    "x": 60174.7,
+    "z": 60087.6
+  },
+  "cobra": {
+    "dimension": "minecraft:minerefine",
+    "x": 60052.0,
+    "z": 60145.6
+  },
+  "palm": {
+    "dimension": "minecraft:minerefine",
+    "x": 60009.3,
+    "z": 60115.4
+  },
+  "hieroglyph": {
+    "dimension": "minecraft:minerefine",
+    "x": 59953.2,
+    "z": 60083.2
+  },
+  "tomb": {
+    "dimension": "minecraft:minerefine",
+    "x": 59958.1,
+    "z": 60140.4
+  },
+  "soot": {
+    "dimension": "minecraft:minerefine",
+    "x": 59878.3,
+    "z": 60191.4
+  },
+  "obelisk": {
+    "dimension": "minecraft:minerefine",
+    "x": 59974.5,
+    "z": 60212.7
+  },
+  "curse": {
+    "dimension": "minecraft:minerefine",
+    "x": 60014.0,
+    "z": 60241.7
+  },
+  "papyrus": {
+    "dimension": "minecraft:minerefine",
+    "x": 60114.7,
+    "z": 60198.8
+  },
+  "shale": {
+    "dimension": "minecraft:minerefine",
+    "x": 54994.7,
+    "z": 55027.2
+  },
+  "sulfur": {
+    "dimension": "minecraft:minerefine",
+    "x": 54922.6,
+    "z": 55013.9
+  },
+  "charoite": {
+    "dimension": "minecraft:minerefine",
+    "x": 54856.8,
+    "z": 55058.5
+  },
+  "amber": {
+    "dimension": "minecraft:minerefine",
+    "x": 54911.3,
+    "z": 55105.5
+  },
+  "thicket": {
+    "dimension": "minecraft:minerefine",
+    "x": 54975.5,
+    "z": 55111.9
+  },
+  "blub": {
+    "dimension": "minecraft:minerefine",
+    "x": 55098.3,
+    "z": 55088.8
+  },
+  "petal": {
+    "dimension": "minecraft:minerefine",
+    "x": 55113.4,
+    "z": 55151.7
+  },
+  "jade": {
+    "dimension": "minecraft:minerefine",
+    "x": 55056.9,
+    "z": 55197.4
+  },
+  "ichor": {
+    "dimension": "minecraft:minerefine",
+    "x": 54965.7,
+    "z": 55185.3
+  },
+  "rosewood": {
+    "dimension": "minecraft:minerefine",
+    "x": 54892.1,
+    "z": 55163.9
+  },
+  "siftite": {
+    "dimension": "minecraft:minerefine",
+    "x": 54916.0,
+    "z": 55212.3
+  }
+}

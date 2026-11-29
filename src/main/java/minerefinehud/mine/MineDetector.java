@@ -109,6 +109,84 @@ public final class MineDetector {
     }
 
     /**
+     * How far from where a Sphinx Valley shop was opened the player still counts as at its mine.
+     * Each shop stands at its mine's face; the two closest mines there were mined 42 blocks apart,
+     * so half of that is still the shop's mine.
+     */
+    public static final double SHOP_REACH = 20.0;
+
+    /**
+     * The Sphinx Valley mine whose shop the player opened, while they are within
+     * {@link #SHOP_REACH} of where they opened it: standing at its shop, they are at that mine.
+     * Its mines are built of the same blocks as their neighbours, so a block first learned at one
+     * turns up at the next: in Tomb the panel said Hieroglyph, the shop said Tomb, and the next
+     * block said Hieroglyph again. Older areas have mines a few blocks apart, where a shop says
+     * nothing about the face next to it, so only Sphinx Valley.
+     */
+    public static Optional<String> atShop(Optional<String> shopMine, Optional<MineSpots.Spot> shopSpot,
+                                          Optional<MineSpots.Spot> here) {
+        if (shopMine.isEmpty() || shopSpot.isEmpty() || here.isEmpty() || !inSphinxValley(shopMine.get())) {
+            return Optional.empty();
+        }
+        return here.get().distanceTo(shopSpot.get()) <= SHOP_REACH ? shopMine : Optional.empty();
+    }
+
+    /**
+     * The same, over every Sphinx Valley shop the player has opened, each where they stood, after
+     * a relog too: the nearest within reach, and only when it is clearly the nearest. Every other
+     * Sphinx mine's shop and spot must be at least twice as far, or the player may be at the far
+     * end of a face that looks onto a neighbour's shop: mining Cobra's side towards Limestone,
+     * Limestone's shop 20 blocks off claimed Cobra's own block. Unsure, nothing is said.
+     *
+     * @param spots where each mine was mined, any mine; only other Sphinx mines' count
+     */
+    public static Optional<String> atShop(Map<String, MineSpots.Spot> shops, Map<String, MineSpots.Spot> spots,
+                                          Optional<MineSpots.Spot> here) {
+        if (shops == null || here.isEmpty()) {
+            return Optional.empty();
+        }
+        String best = null;
+        double bestD = Double.MAX_VALUE;
+        for (Map.Entry<String, MineSpots.Spot> e : shops.entrySet()) {
+            if (e.getKey() == null || e.getValue() == null || !inSphinxValley(e.getKey())) {
+                continue;
+            }
+            double d = here.get().distanceTo(e.getValue());
+            if (d < bestD) {
+                best = e.getKey();
+                bestD = d;
+            }
+        }
+        if (best == null || bestD > SHOP_REACH) {
+            return Optional.empty();
+        }
+        String chosen = minerefinehud.job.JobWorlds.canonical(best);
+        java.util.List<Map<String, MineSpots.Spot>> others = new java.util.ArrayList<>();
+        others.add(shops);
+        if (spots != null) {
+            others.add(spots);
+        }
+        for (Map<String, MineSpots.Spot> m : others) {
+            for (Map.Entry<String, MineSpots.Spot> e : m.entrySet()) {
+                if (e.getKey() == null || e.getValue() == null || !inSphinxValley(e.getKey())
+                        || minerefinehud.job.JobWorlds.canonical(e.getKey()).equals(chosen)) {
+                    continue;
+                }
+                if (here.get().distanceTo(e.getValue()) < bestD * 2.0) {
+                    return Optional.empty();
+                }
+            }
+        }
+        return Optional.of(best);
+    }
+
+    /** A Sphinx Valley mine, however spelled ("sarcophagus" as guessed from a balance too). */
+    public static boolean inSphinxValley(String mine) {
+        return mine != null && minerefinehud.job.JobWorlds.known(mine.trim(), null)
+                && "Sphinx Valley".equals(minerefinehud.job.JobWorlds.of(mine.trim(), null));
+    }
+
+    /**
      * Which mine a mined block belongs to: the resource picked up with this same icon on screen,
      * else what the icon is known as. The resource is named after its mine, so it wins; an icon
      * can be shared, Woodland Copper's with Rust's. A pickup made under another icon is from the

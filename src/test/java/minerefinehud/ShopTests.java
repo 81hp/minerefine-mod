@@ -363,6 +363,17 @@ public final class ShopTests {
         PriceLedger sixOfSix = ladder("Relic", "pickaxe", 5, 6_560_000_000L, 6_880_000_000L);
         eq("top tiers only, rest missing below: still six", 6,
                 sixOfSix.maxLevel("Relic", "pickaxe", java.util.OptionalLong.of(31_560_000_000L)));
+
+        // November 2026, a player at Rampart Helmet III: its prices rose past the sheet's 5.459B
+        // total, so I to III left no room for IV, and the bar moved on to Sienna. The bundled
+        // count of four is the shop's own answer and wins.
+        var rampartHelmet = java.util.OptionalLong.of(5_459_000_000L);
+        PriceLedger rampart = ladder("Rampart", "helmet", 1, 977_500_000L, 1_520_000_000L, 2_050_000_000L);
+        eq("unknown count: the sheet still caps it", 3, rampart.maxLevel("Rampart", "helmet", rampartHelmet));
+        rampart.knowTierCount("Rampart", "helmet", 4);
+        eq("a known count beats an outdated sheet total", 4, rampart.maxLevel("Rampart", "helmet", rampartHelmet));
+        rampart.learnTierCount("Rampart", "helmet", 4, 2L);
+        eq("and so does a learned one", 4, rampart.maxLevel("Rampart", "helmet", rampartHelmet));
     }
 
     // October 2026: the balance in brackets is rounded too, and every such item went unread.

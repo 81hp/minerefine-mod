@@ -143,10 +143,11 @@ public final class MinerefineHudClient implements ClientModInitializer {
     private List<ProgressPlanner.ProgressView> progressViews = List.of();
     private long lastProgressCheck;
 
-    /** The Halloween event and the Reforger. */
-    private HalloweenClient halloween;
+    /** The Reforger, and whether the sidebar is MineRefine's. */
+    private ReforgerClient reforger;
     private BossIndexPoller bossIndex;
     private ExtrasClient extras;
+    private TurretLevelsClient turretLevels;
     private SalvageGuardClient salvageGuard;
 
     /** Mine named by the shop most recently opened. A fallback when nothing else names one. */
@@ -167,6 +168,7 @@ public final class MinerefineHudClient implements ClientModInitializer {
         configFile = dir.resolve("config.json");
         unrecognisedFile = dir.resolve("unrecognised-shop-items.txt");
 
+        ConfigReset.applyAtLaunch(dir);
         config = ModConfig.load(configFile);
         config.save(configFile);
         miningBlocks.importShared(MiningBlocks.KNOWN_SHARED);
@@ -180,6 +182,8 @@ public final class MinerefineHudClient implements ClientModInitializer {
             config.mineSpots = new java.util.LinkedHashMap<>(mineSpots.export());
             saveLearnedBlocks();
         }
+        // After the wrong guesses are forgotten, so a forgotten new-area mine gets its real spot.
+        mineSpots.importMissing(minerefinehud.data.BundledSpots.load());
         // Read time 0: older than anything seen this session, so any real reading replaces it.
         config.savedBalances.forEach((currency, amount) -> {
             if (amount != null) {
@@ -213,30 +217,24 @@ public final class MinerefineHudClient implements ClientModInitializer {
         // First of the tick handlers, so the others see this tick's answer.
         ClientTickEvents.END_CLIENT_TICK.register(client -> ServerCheck.tick(client, System.currentTimeMillis()));
 
-        halloween = new HalloweenClient(config, () -> config.save(configFile), () -> {
+        reforger = new ReforgerClient(config, () -> config.save(configFile), () -> {
             if (config.bossReminderVolume > 0) {
                 playReminderSound(Minecraft.getInstance());
             }
-        }, () -> {
-            if (config.bossReminderVolume > 0) {
-                playSound(Minecraft.getInstance(), SoundEvents.NOTE_BLOCK_CHIME.value());
-            }
-        }, () -> {
-            if (config.bossReminderVolume > 0) {
-                playSound(Minecraft.getInstance(), SoundEvents.NOTE_BLOCK_BELL.value());
-            }
         });
-        halloween.register();
-        bossIndex = new BossIndexPoller(config, () -> config.save(configFile), halloween::onMineRefine,
+        reforger.register();
+        bossIndex = new BossIndexPoller(config, () -> config.save(configFile), reforger::onMineRefine,
                 this::readBossIndex);
         bossIndex.register();
-        extras = new ExtrasClient(config, () -> config.save(configFile), halloween::onMineRefine,
-                halloween::seenMineRefine, () -> {
+        extras = new ExtrasClient(config, () -> config.save(configFile), reforger::onMineRefine,
+                reforger::seenMineRefine, () -> {
                     if (config.bossReminderVolume > 0) {
                         playReminderSound(Minecraft.getInstance());
                     }
                 });
         extras.register();
+        turretLevels = new TurretLevelsClient(config, () -> config.save(configFile), reforger::seenMineRefine);
+        turretLevels.register();
         salvageGuard = new SalvageGuardClient(config);
         salvageGuard.register();
 
@@ -321,9 +319,8 @@ public final class MinerefineHudClient implements ClientModInitializer {
             return;
         }
         Compat.setScreen(client, new SettingsScreen(null, config, this::settingsChanged,
-                () -> openPositionScreen(client), () -> openPositionScreen(client, true),
-                () -> halloween.resetRates(), () -> halloween.owned(), this::previews, this::bossNames, extras,
-                this::resetBosses));
+                () -> openPositionScreen(client), this::previews, this::bossNames, extras,
+                this::resetBosses, this::resetSphinxMines));
     }
 
     /**
@@ -339,20 +336,83 @@ public final class MinerefineHudClient implements ClientModInitializer {
         bossIndex.requestNow();
     }
 
+    /**
+     * The Mine tab's reset: forgets what was learned for one Sphinx Valley mine, or all of them,
+     * in the running game as well as in config.json, so the next shop opened and block mined
+     * learn it again. See {@link ModConfig#forgetSphinxMines}.
+     *
+     * @param mine the mine, or empty for every Sphinx Valley mine
+     */
+    private void resetSphinxMines(Optional<String> mine) {
+        java.util.Map<String, String> learnedBefore = miningBlocks.learned();
+        java.util.Map<String, List<String>> sharedBefore = miningBlocks.shared();
+        config.minedBlocks = new java.util.LinkedHashMap<>(learnedBefore);
+        config.sharedIcons = new java.util.LinkedHashMap<>(sharedBefore);
+        config.mineSpots = new java.util.LinkedHashMap<>(mineSpots.export());
+        java.util.Map<String, Long> balancesBefore = new java.util.LinkedHashMap<>();
+        balances.all().forEach((currency, reading) -> balancesBefore.put(currency, reading.amount()));
+        config.savedBalances = new java.util.LinkedHashMap<>(balancesBefore);
+        java.util.Set<String> spotsBefore = new java.util.HashSet<>(config.mineSpots.keySet());
+
+        config.forgetSphinxMines(mine.map(List::of).orElse(List.of()));
+
+        java.util.Set<String> sprites = new java.util.LinkedHashSet<>(learnedBefore.keySet());
+        sprites.addAll(sharedBefore.keySet());
+        for (String sprite : sprites) {
+            String learnedNow = config.minedBlocks.get(sprite);
+            List<String> sharedNow = config.sharedIcons.get(sprite);
+            if (java.util.Objects.equals(learnedNow, learnedBefore.get(sprite))
+                    && java.util.Objects.equals(sharedNow, sharedBefore.get(sprite))) {
+                continue;
+            }
+            miningBlocks.forget(sprite);
+            if (sharedNow != null) {
+                miningBlocks.markShared(sprite, sharedNow);
+            }
+            if (learnedNow != null) {
+                miningBlocks.importLearned(java.util.Map.of(sprite, learnedNow));
+            }
+        }
+        java.util.Set<String> forgottenSpots = new java.util.HashSet<>();
+        spotsBefore.stream().filter(m -> !config.mineSpots.containsKey(m)).forEach(m -> {
+            mineSpots.forget(m);
+            forgottenSpots.add(m);
+        });
+        // As after a relog: a forgotten mine is placed where the mod ships it, and only that one.
+        java.util.Map<String, MineSpots.Spot> bundled = new java.util.LinkedHashMap<>();
+        minerefinehud.data.BundledSpots.load().forEach((m, spot) -> {
+            if (m != null && forgottenSpots.contains(m.trim().toLowerCase(java.util.Locale.ROOT))) {
+                bundled.put(m, spot);
+            }
+        });
+        mineSpots.importMissing(bundled);
+        balancesBefore.keySet().stream().filter(c -> !config.savedBalances.containsKey(c))
+                .forEach(c -> balances.restore(c, Optional.empty()));
+
+        // What was being mined or shopped a moment ago may be a forgotten mine's: it is learned again.
+        lastMinedMine = Optional.empty();
+        balanceBeforeLastReading = Optional.empty();
+        lastActionBarCurrency = Optional.empty();
+        if (lastShopMine.filter(m -> mine.isEmpty() ? MineDetector.inSphinxValley(m)
+                : m.equalsIgnoreCase(mine.get())).isPresent()) {
+            lastShopMine = Optional.empty();
+            lastShopAt = 0L;
+        }
+        lastPickup = Optional.empty();
+        lastPickupSprite = Optional.empty();
+        lastPickupSpot = Optional.empty();
+        config.minedBlocks = new java.util.LinkedHashMap<>(miningBlocks.learned());
+        config.sharedIcons = new java.util.LinkedHashMap<>(miningBlocks.shared());
+        config.mineSpots = new java.util.LinkedHashMap<>(mineSpots.export());
+        config.save(configFile);
+        lastMineCheck = 0L;
+    }
+
     /** Settings apply live: the HUD reads the config every frame. This saves and re-plans now. */
     private void settingsChanged() {
         config.save(configFile);
         lastProgressCheck = 0L;
         lastMineCheck = 0L;
-    }
-
-    /**
-     * Opens the drag screen with the live panel contents as the previews, so what gets
-     * positioned is the real panel at its real size. An empty panel gets a stand-in, otherwise
-     * the boss panel could not be placed until a boss had been seen.
-     */
-    private void openPositionScreen(Minecraft client) {
-        openPositionScreen(client, halloween.active());
     }
 
     /** One panel in the move screen, and where its new position and size go. */
@@ -368,9 +428,6 @@ public final class MinerefineHudClient implements ClientModInitializer {
                 minerefinehud.hud.SamplePanels.bosses(options),
                 minerefinehud.hud.SamplePanels.progress(options.progressLines()),
                 minerefinehud.hud.SamplePanels.alert(),
-                minerefinehud.hud.SamplePanels.halloween(),
-                minerefinehud.hud.SamplePanels.pumpkin(),
-                minerefinehud.hud.SamplePanels.abilities(),
                 minerefinehud.hud.SamplePanels.mining(),
                 minerefinehud.hud.SamplePanels.stats(),
                 minerefinehud.hud.SamplePanels.drops(),
@@ -379,10 +436,11 @@ public final class MinerefineHudClient implements ClientModInitializer {
     }
 
     /**
-     * @param halloweenPanels the Halloween panels instead of the mine and progress panels, which
-     *                        share their default spots
+     * Opens the drag screen with the live panel contents as the previews, so what gets
+     * positioned is the real panel at its real size. An empty panel gets a stand-in, otherwise
+     * the boss panel could not be placed until a boss had been seen.
      */
-    private void openPositionScreen(Minecraft client, boolean halloweenPanels) {
+    private void openPositionScreen(Minecraft client) {
         if (client == null) {
             return;
         }
@@ -396,7 +454,7 @@ public final class MinerefineHudClient implements ClientModInitializer {
                     HudModel.Line.of("nothing to show yet", HudModel.Style.DIM));
         }
 
-        List<HudModel.Line> bossPreview = HudModel.bossPanel(visibleBosses(now), options, halloween.reforgerRows(now));
+        List<HudModel.Line> bossPreview = HudModel.bossPanel(visibleBosses(now), options, reforger.reforgerRows(now));
         if (bossPreview.isEmpty()) {
             bossPreview = List.of(HudModel.Line.of("Bosses", HudModel.Style.HEADER),
                     HudModel.Line.of("no timers yet", HudModel.Style.DIM));
@@ -410,38 +468,16 @@ public final class MinerefineHudClient implements ClientModInitializer {
 
         List<HudModel.Line> alertPreview = HudModel.alertPanel(List.of("Angry Archaeologist"));
 
-        if (halloweenPanels) {
-            List<HudModel.Line> stats = halloween.statsPanel(now);
-            List<HudModel.Line> pumpkin = halloween.pumpkinPanel();
-            if (pumpkin.isEmpty()) {
-                pumpkin = List.of(HudModel.Line.of("Pumpkin set", HudModel.Style.HEADER),
-                        HudModel.Line.of("add a bar in Settings, Halloween", HudModel.Style.DIM));
-            }
-            List<HudModel.Line> ability = halloween.abilityPanel(now);
-            if (ability.isEmpty()) {
-                ability = minerefinehud.hud.SamplePanels.abilities();
-            }
-            movables.add(new Movable(new HudPositionScreen.Panel("Halloween", stats,
-                    config.hwStatsPlacement(), ModConfig.DEFAULT_HW_STATS_PLACEMENT, config.hwStatsLook.scale, 1.0, HudRenderer.Look.of(config, config.hwStatsLook)),
-                    config::setHwStatsPlacement, config.hwStatsLook));
-            movables.add(new Movable(new HudPositionScreen.Panel("Pumpkin set", pumpkin,
-                    config.hwPumpkinPlacement(), ModConfig.DEFAULT_HW_PUMPKIN_PLACEMENT, config.hwPumpkinLook.scale, 1.0, HudRenderer.Look.of(config, config.hwPumpkinLook)),
-                    config::setHwPumpkinPlacement, config.hwPumpkinLook));
-            movables.add(new Movable(new HudPositionScreen.Panel("Abilities", ability,
-                    config.hwAbilityPlacement(), ModConfig.DEFAULT_HW_ABILITY_PLACEMENT, config.hwAbilityLook.scale, 1.0, HudRenderer.Look.of(config, config.hwAbilityLook)),
-                    config::setHwAbilityPlacement, config.hwAbilityLook));
-        } else {
-            movables.add(new Movable(new HudPositionScreen.Panel("Mine", minePreview,
-                    config.minePlacement(), ModConfig.DEFAULT_MINE_PLACEMENT, config.mineLook.scale, 1.0, HudRenderer.Look.of(config, config.mineLook)),
-                    config::setMinePlacement, config.mineLook));
-            movables.add(new Movable(new HudPositionScreen.Panel("Progress", progressPreview,
-                    config.progressPlacement(), ModConfig.DEFAULT_PROGRESS_PLACEMENT, config.progressLook.scale, 1.0, HudRenderer.Look.of(config, config.progressLook)),
-                    config::setProgressPlacement, config.progressLook));
-            if (config.showMiningRate) {
-                movables.add(new Movable(new HudPositionScreen.Panel("Mining", extras.miningPanel(progressViews, miningBalance()),
-                        config.miningPlacement(), ModConfig.DEFAULT_MINING_PLACEMENT, config.miningLook.scale, 1.0, HudRenderer.Look.of(config, config.miningLook)),
-                        config::setMiningPlacement, config.miningLook));
-            }
+        movables.add(new Movable(new HudPositionScreen.Panel("Mine", minePreview,
+                config.minePlacement(), ModConfig.DEFAULT_MINE_PLACEMENT, config.mineLook.scale, 1.0, HudRenderer.Look.of(config, config.mineLook)),
+                config::setMinePlacement, config.mineLook));
+        movables.add(new Movable(new HudPositionScreen.Panel("Progress", progressPreview,
+                config.progressPlacement(), ModConfig.DEFAULT_PROGRESS_PLACEMENT, config.progressLook.scale, 1.0, HudRenderer.Look.of(config, config.progressLook)),
+                config::setProgressPlacement, config.progressLook));
+        if (config.showMiningRate) {
+            movables.add(new Movable(new HudPositionScreen.Panel("Mining", extras.miningPanel(progressViews, miningBalance()),
+                    config.miningPlacement(), ModConfig.DEFAULT_MINING_PLACEMENT, config.miningLook.scale, 1.0, HudRenderer.Look.of(config, config.miningLook)),
+                    config::setMiningPlacement, config.miningLook));
         }
         if (config.showStats) {
             movables.add(new Movable(new HudPositionScreen.Panel("Stats", extras.statsPanel(),
@@ -463,6 +499,12 @@ public final class MinerefineHudClient implements ClientModInitializer {
             movables.add(new Movable(new HudPositionScreen.Panel("Outposts", extras.outpostPanel(now),
                     config.outpostPlacement(), ModConfig.DEFAULT_OUTPOST_PLACEMENT, config.outpostLook.scale, 1.0, HudRenderer.Look.of(config, config.outpostLook)),
                     config::setOutpostPlacement, config.outpostLook));
+        }
+        if (config.showTurretLevels) {
+            movables.add(new Movable(new HudPositionScreen.Panel("Turret levels", turretLevels.preview(),
+                    config.turretLevelsPlacement(), ModConfig.DEFAULT_TURRET_LEVELS_PLACEMENT,
+                    config.turretLevelsLook.scale, 1.0, HudRenderer.Look.of(config, config.turretLevelsLook)),
+                    config::setTurretLevelsPlacement, config.turretLevelsLook));
         }
         movables.add(new Movable(new HudPositionScreen.Panel("Bosses", bossPreview,
                 config.bossPlacement(), ModConfig.DEFAULT_BOSS_PLACEMENT, config.bossLook.scale, 1.0, HudRenderer.Look.of(config, config.bossLook)),
@@ -503,7 +545,7 @@ public final class MinerefineHudClient implements ClientModInitializer {
             }
 
             // Another server's bosses are not MineRefine's: learned there, they showed up here.
-            if (!halloween.seenMineRefine()) {
+            if (!reforger.seenMineRefine()) {
                 return;
             }
             mobDrops.onChat(text, System.currentTimeMillis(), catalogSource.catalog()).ifPresent(this::onMobDrop);
@@ -543,7 +585,7 @@ public final class MinerefineHudClient implements ClientModInitializer {
             mobDrops.reset();
             fragmentCounts.reset();
             AutoCommands.onJoin();
-            halloween.onJoin();
+            reforger.onJoin();
             bossIndex.onJoin();
             extras.onJoin();
             salvageGuard.onJoin();
@@ -598,7 +640,6 @@ public final class MinerefineHudClient implements ClientModInitializer {
 
             List<ShopItemParser.ItemView> items = ShopScanner.visibleItems(client);
             String title = ShopScanner.screenTitle(client);
-            halloween.scanScreen(title, items);
             if (readBossIndex(items, now)) {
                 // Opened by the player, or shown because its title was not known yet: from now
                 // on the automatic check knows this menu by its title.
@@ -607,8 +648,7 @@ public final class MinerefineHudClient implements ClientModInitializer {
             // The player's own /stats: read it, and the hidden check knows its title from then on.
             extras.onVisibleMenu(title, items, now);
             List<ShopItemParser.Entry> entries = ShopItemParser.parseAll(items);
-            recordUnrecognised(client, ShopItemParser.unrecognised(items).stream()
-                    .filter(item -> !HalloweenClient.isHalloweenItem(item)).toList());
+            recordUnrecognised(client, ShopItemParser.unrecognised(items));
             // The mine whose shop this is, from its priced rows. A boss's shop stands in no mine.
             Optional<String> shopMineNow = MineDetector.mostCommon(entries.stream().map(ShopItemParser.Entry::mine).toList())
                     .filter(mine -> !MineDetector.isBossName(catalogSource.catalog(), mine));
@@ -661,6 +701,24 @@ public final class MinerefineHudClient implements ClientModInitializer {
             shopMineNow.ifPresent(mine -> {
                 lastShopMine = Optional.of(mine);
                 lastShopAt = now;
+                // A Sphinx Valley shop stands at its mine: that is where the mine is, and where the
+                // player is at it (see MineDetector.atShop). Kept across a relog, since the player
+                // comes back where they left; saved only when it changes.
+                Optional<MineSpots.Spot> at = playerSpot();
+                if (MineDetector.inSphinxValley(mine) && at.isPresent()) {
+                    MineSpots.Spot was = config.sphinxShops.get(mine);
+                    boolean moved = was == null || was.distanceTo(at.get()) > 2.0;
+                    if (moved) {
+                        config.sphinxShops.put(mine, at.get());
+                    }
+                    if (mineSpots.record(mine, at.get())) {
+                        config.mineSpots = new java.util.LinkedHashMap<>(mineSpots.export());
+                        moved = true;
+                    }
+                    if (moved) {
+                        config.save(configFile);
+                    }
+                }
                 lastMineCheck = 0L;   // re-detect as soon as the HUD is visible again
             });
 
@@ -796,33 +854,25 @@ public final class MinerefineHudClient implements ClientModInitializer {
         HudStyle style = config.style();
         Theme theme = config.theme();
 
-        if (halloween.active()) {
-            // The Halloween panels take the mine and progress panels' place in that dimension.
-            drawPanel(context, client, halloween.statsPanel(now),
-                    config.hwStatsPlacement(), config.hwStatsLook, style, theme);
-            drawPanel(context, client, halloween.pumpkinPanel(),
-                    config.hwPumpkinPlacement(), config.hwPumpkinLook, style, theme);
-            drawPanel(context, client, halloween.abilityPanel(now),
-                    config.hwAbilityPlacement(), config.hwAbilityLook, style, theme);
-        } else {
-            drawPanel(context, client, HudModel.costPanel(mineCosts, upgradeView(), options),
-                    config.minePlacement(), config.mineLook, style, theme);
-            drawPanel(context, client, HudModel.progressPanel(progressViews, options.progressLines()),
-                    config.progressPlacement(), config.progressLook, style, theme);
-            drawPanel(context, client, extras.miningPanel(progressViews, miningBalance()),
-                    config.miningPlacement(), config.miningLook, style, theme);
-        }
+        drawPanel(context, client, HudModel.costPanel(mineCosts, upgradeView(), options),
+                config.minePlacement(), config.mineLook, style, theme);
+        drawPanel(context, client, HudModel.progressPanel(progressViews, options.progressLines()),
+                config.progressPlacement(), config.progressLook, style, theme);
+        drawPanel(context, client, extras.miningPanel(progressViews, miningBalance()),
+                config.miningPlacement(), config.miningLook, style, theme);
         drawPanel(context, client, extras.statsPanel(), config.statsPlacement(), config.statsLook, style, theme);
         drawPanel(context, client, extras.dropsPanel(now), config.dropsPlacement(), config.dropsLook, style, theme);
         drawPanel(context, client, extras.beaconPanel(now), config.beaconPlacement(), config.beaconLook, style, theme);
         drawPanel(context, client, extras.outpostPanel(now), config.outpostPlacement(), config.outpostLook, style, theme);
-        drawPanel(context, client, HudModel.bossPanel(bosses, options, halloween.reforgerRows(now)),
+        drawPanel(context, client, turretLevels.panel(),
+                config.turretLevelsPlacement(), config.turretLevelsLook, style, theme);
+        drawPanel(context, client, HudModel.bossPanel(bosses, options, reforger.reforgerRows(now)),
                 config.bossPlacement(), config.bossLook, style, theme);
 
         List<String> due = config.bossReminder
                 ? BossAlerts.active(bosses, reminderLeadMs()).stream().map(BossTracker.BossView::displayName).toList()
                 : List.of();
-        List<String> otherAlerts = new java.util.ArrayList<>(halloween.alerts(now, false));
+        List<String> otherAlerts = new java.util.ArrayList<>(reforger.alerts(now, false));
         otherAlerts.addAll(extras.beaconAlerts(now));
         otherAlerts.addAll(extras.outpostAlerts(now));
         drawPanel(context, client, HudModel.alertPanel(due, otherAlerts),
@@ -914,12 +964,8 @@ public final class MinerefineHudClient implements ClientModInitializer {
      * the player stands and is not heard by anyone else, unlike a sound played at the player.
      */
     private void playReminderSound(Minecraft client) {
-        playSound(client, SoundEvents.NOTE_BLOCK_PLING.value());
-    }
-
-    /** Same, any sound: the Halloween ability chimes rather than pings, so it is not taken for a boss. */
-    private void playSound(Minecraft client, net.minecraft.sounds.SoundEvent sound) {
         try {
+            net.minecraft.sounds.SoundEvent sound = SoundEvents.NOTE_BLOCK_PLING.value();
             float volume = config.bossReminderVolume / 100f;
             client.getSoundManager().play(SimpleSoundInstance.forUI(sound, 1.0f, volume));
         } catch (Exception | NoSuchMethodError | NoClassDefFoundError ignored) {
@@ -1014,7 +1060,7 @@ public final class MinerefineHudClient implements ClientModInitializer {
         var catalog = catalogSource.catalog();
         mineCosts = currentMine.map(m -> MineCosts.of(catalog.serverName(m.name()), Optional.of(m),
                 prices, config.showArmorPieces));
-        currentWorld = BossWorlds.currentWorld(currentMine, resourcePickups.lastWorldTag());
+        currentWorld = BossWorlds.currentWorld(currentMine, currentMineTag());
         learnMineWorld();
     }
 
@@ -1023,8 +1069,10 @@ public final class MinerefineHudClient implements ClientModInitializer {
      * job calculator can group it ("SIFTBOUND" is the Sift). Saved only when it changes.
      */
     private void learnMineWorld() {
-        currentMine.filter(m -> m.world().isBlank() && !m.name().isBlank()).ifPresent(m -> {
-            resourcePickups.lastWorldTag().flatMap(minerefinehud.job.JobWorlds::fromTag).ifPresent(world -> {
+        // A mine of a known area keeps it (JobWorlds.of), so nothing is learned for it.
+        currentMine.filter(m -> m.world().isBlank() && !m.name().isBlank()
+                && !minerefinehud.job.JobWorlds.known(catalogSource.catalog().serverName(m.name()), null)).ifPresent(m -> {
+            currentMineTag().flatMap(minerefinehud.job.JobWorlds::fromTag).ifPresent(world -> {
                 String key = catalogSource.catalog().serverName(m.name()).trim().toLowerCase(java.util.Locale.ROOT);
                 if (!world.equals(config.mineWorlds.get(key))) {
                     config.mineWorlds.put(key, world);
@@ -1032,6 +1080,19 @@ public final class MinerefineHudClient implements ClientModInitializer {
                 }
             });
         });
+    }
+
+    /**
+     * The world tag of the current mine's own resource, by its name or the server's spelling of
+     * it. A tag from another mine's resource may be from the last area: it would teach a Sphinx
+     * Valley mine, or a boss heard there, the Sift. Nor is it used far from where that mine
+     * is: warped away before mining anything, the player is not there any more.
+     */
+    private Optional<String> currentMineTag() {
+        return currentMine.filter(m -> !playerSpot().map(h -> mineSpots.elsewhere(m.name(), h)
+                        || mineSpots.elsewhere(catalogSource.catalog().serverName(m.name()), h)).orElse(false))
+                .flatMap(m -> resourcePickups.lastWorldTagOf(m.name())
+                        .or(() -> resourcePickups.lastWorldTagOf(catalogSource.catalog().serverName(m.name()))));
     }
 
     // ------------------------------------------------------------- action bar
@@ -1058,11 +1119,6 @@ public final class MinerefineHudClient implements ClientModInitializer {
             return;
         }
 
-        // A crop total is not a mine's balance: in the Halloween dimension the bar is the event's.
-        if (halloween.onActionBar(text)) {
-            return;
-        }
-
         Optional<ActionBarReader.Reading> reading = ActionBarReader.read(text);
         if (reading.isEmpty()) {
             return;
@@ -1078,7 +1134,11 @@ public final class MinerefineHudClient implements ClientModInitializer {
         lastActionBarAt = now;
         // Only an icon nothing names yet; one named by its block (diorite) is the pickup
         // check's to share, or Diorite's own blocks would be filed under this resource.
+        // Beside a Sphinx shop only a pickup of that mine's resource: one from the mine before says
+        // nothing about this block.
+        Optional<String> shopHere = MineDetector.atShop(config.sphinxShops, mineSpots.export(), playerSpot());
         if (lastPickup.isPresent() && now - lastPickupAt <= SAME_BLOCK_MS
+                && shopHere.map(m -> catalog.serverName(m).equalsIgnoreCase(catalog.serverName(lastPickup.get()))).orElse(true)
                 && miningBlocks.lookup(r.sprite(), catalog).isEmpty()
                 && miningBlocks.teach(r.sprite(), lastPickup.get())) {
             saveLearnedBlocks();
@@ -1092,7 +1152,11 @@ public final class MinerefineHudClient implements ClientModInitializer {
                 m -> here.map(h -> mineSpots.outOfArea(m, h, catalog)).orElse(false);
         // A block no mine here has, mined just after reading the shop of a mine not started yet,
         // is that mine's: its balance of 0 matches no total, so nothing else could tell.
-        Optional<String> startedNow = miningBlocks.inferFromNewShop(r.sprite(), now, catalog, notHere);
+        // Beside a Sphinx Valley shop just opened, the player is at that mine; see fileAtShop.
+        Optional<String> atShop = MineDetector.atShop(config.sphinxShops, mineSpots.export(), here);
+        // Nor, beside a Sphinx shop, another new mine's: the block is the shop's mine's.
+        Optional<String> startedNow = miningBlocks.inferFromNewShop(r.sprite(), now, catalog,
+                notHere.or(m -> atShop.isPresent() && !catalog.serverName(m).equalsIgnoreCase(catalog.serverName(atShop.get()))));
         if (startedNow.isPresent()) {
             saveLearnedBlocks();
         }
@@ -1101,6 +1165,13 @@ public final class MinerefineHudClient implements ClientModInitializer {
         Optional<MiningBlocks.Match> blockMine = miningBlocks.lookup(r.sprite(), catalog)
                 .filter(m -> !notHere.test(m.mine()))
                 .filter(m -> !(MiningBlocks.isGuess(m.mine()) && here.map(h -> mineSpots.awayFrom(m.mine(), h, catalog)).orElse(false)));
+        // A block filed as a neighbour's, or nothing yet, is this mine's too, from now on and after
+        // a relog: in Tomb, Hieroglyph's block showed Hieroglyph and Tomb's totals were written
+        // over Hieroglyph's balance.
+        if (atShop.isPresent() && miningBlocks.fileAtShop(r.sprite(), atShop.get(), catalog)) {
+            saveLearnedBlocks();
+            blockMine = miningBlocks.lookup(r.sprite(), catalog).filter(m -> !notHere.test(m.mine()));
+        }
         List<String> sharedHere = miningBlocks.shared().getOrDefault(r.sprite(), List.of()).stream()
                 .filter(m -> !notHere.test(m))
                 .toList();
@@ -1113,7 +1184,9 @@ public final class MinerefineHudClient implements ClientModInitializer {
             // Two mines show this icon. First where the player stands, then whose balance this
             // total continues. Neither needs a shop: spots come from mining, balances from mining
             // and are kept across logins.
-            sharedDecided = startedNow.or(() -> here.flatMap(h -> mineSpots.nearest(sharedHere, h, catalog)));
+            sharedDecided = atShop.filter(m -> sharedHere.stream().anyMatch(o -> o.equalsIgnoreCase(m)))
+                    .or(() -> startedNow)
+                    .or(() -> here.flatMap(h -> mineSpots.nearest(sharedHere, h, catalog)));
             if (sharedDecided.isEmpty()) {
                 Map<String, Long> known = new java.util.HashMap<>();
                 balances.all().forEach((c, seen) -> known.put(c, seen.amount()));
@@ -1146,6 +1219,11 @@ public final class MinerefineHudClient implements ClientModInitializer {
         // The resource last picked up names the mine, over anything the icon says, for as long as
         // the same block is being mined in the same place. "Very Compressed Rust" is Rust.
         Optional<String> pickupHere = pickupStillApplies(r.sprite(), now, catalog, notHere) ? lastPickup : Optional.empty();
+        // Beside a Sphinx shop, a resource picked up at the mine before says nothing about this one.
+        if (atShop.isPresent() && pickupHere.isPresent()
+                && !catalog.serverName(pickupHere.get()).equalsIgnoreCase(catalog.serverName(atShop.get()))) {
+            pickupHere = Optional.empty();
+        }
         Optional<String> mined = MineDetector.minedMine(blockMine.map(MiningBlocks.Match::mine), pickupHere);
         // A shared icon is not unknown: it just cannot say which of its mines this is, so the
         // mine last named by a pickup stays rather than being dropped for the tool in hand.
@@ -1160,7 +1238,8 @@ public final class MinerefineHudClient implements ClientModInitializer {
         // other mine's balance would take this total and the balance check would follow it.
         Optional<String> currency = pickupHere.isPresent() ? pickupHere
                 : shared ? sharedDecided
-                : ActionBarReader.currencyFor(mined, pickupNow ? lastPickup : Optional.empty());
+                : ActionBarReader.currencyFor(mined, pickupNow && (atShop.isEmpty() || pickupHere.isPresent())
+                        ? lastPickup : Optional.empty());
 
         // Every block a mine is recognised by for certain says where that mine is. A guess from a
         // close balance is not certain: placed here, it would beat the real mine here from then on.
@@ -1587,7 +1666,7 @@ public final class MinerefineHudClient implements ClientModInitializer {
                 + (config.showAllBossWorlds ? " (showing every world's bosses)" : ""));
         out.add(" boss worlds learned: " + (bossWorlds.learnedCount() == 0 ? "none"
                 : bossWorlds.export().toString()));
-        out.addAll(halloween.debug(System.currentTimeMillis()));
+        out.addAll(reforger.debug(System.currentTimeMillis()));
         out.add(" boss index check: " + (config.bossIndexAuto ? "every " + minerefinehud.boss.Interval.format(
                 bossIndex.intervalMs()) : "off") + ", menus read " + BossIndexPoller.readCount()
                 + ", title " + (config.bossIndexTitle.isBlank() ? "not learned yet" : "'" + config.bossIndexTitle + "'")

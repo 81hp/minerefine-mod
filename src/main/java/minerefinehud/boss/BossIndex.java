@@ -73,7 +73,7 @@ public final class BossIndex {
             }
             Matcher m = TIMER.matcher(line);
             if (m.matches() && !m.group(1).isBlank()) {
-                long ms = minerefinehud.halloween.RecurringEvent.duration(m.group(1));
+                long ms = RecurringEvent.duration(m.group(1));
                 if (ms >= 0L) {
                     respawn = ms;
                 }

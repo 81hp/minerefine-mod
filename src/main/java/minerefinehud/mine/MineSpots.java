@@ -342,6 +342,26 @@ public final class MineSpots {
         return new LinkedHashMap<>(spots);
     }
 
+    /**
+     * Spots shipped with the mod, for mines not placed yet: where the player has mined wins.
+     *
+     * @return true if any was added, so the caller knows to save
+     */
+    public boolean importMissing(Map<String, Spot> bundled) {
+        boolean added = false;
+        if (bundled != null) {
+            for (Map.Entry<String, Spot> e : bundled.entrySet()) {
+                String mine = e.getKey();
+                Spot spot = e.getValue();
+                if (mine != null && !mine.isBlank() && spot != null && spot.dimension() != null
+                        && spots.putIfAbsent(key(mine), spot) == null) {
+                    added = true;
+                }
+            }
+        }
+        return added;
+    }
+
     public void importAll(Map<String, Spot> saved) {
         if (saved != null) {
             saved.forEach((mine, spot) -> {

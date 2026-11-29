@@ -71,14 +71,21 @@ java {
 // The logic tests are plain main() classes with no Minecraft in them (tools/run-core-tests.sh runs
 // them without Gradle). `check` runs them too, so a build never ships with a failing one.
 tasks.test { enabled = false }
-val logicTests = listOf("CoreTests", "ShopTests", "LayoutTests", "ProgressTests", "ExtrasTests").map { name ->
+val logicTests = listOf("CoreTests", "ShopTests", "LayoutTests", "ProgressTests", "ExtrasTests", "TimerTests").map { name ->
     tasks.register<JavaExec>("run$name") {
         group = "verification"
         classpath = sourceSets.test.get().runtimeClasspath
         mainClass = "minerefinehud.$name"
     }
 }
-tasks.check { dependsOn(logicTests) }
+// Areas added after the bundled data, as a new player sees them: needs Gson and the shipped json,
+// so it runs here and not from tools/run-core-tests.sh.
+val areaTests = tasks.register<JavaExec>("runAreaTests") {
+    group = "verification"
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass = "minerefinehud.client.AreaTests"
+}
+tasks.check { dependsOn(logicTests, areaTests) }
 
 // Copies this version's finished jar to the root build/libs, next to the other versions' jars.
 tasks.register<Copy>("collectJar") {

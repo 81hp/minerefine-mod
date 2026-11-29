@@ -1,11 +1,13 @@
-package minerefinehud.halloween;
+package minerefinehud.boss;
+
+import minerefinehud.server.ServerText;
 
 /**
- * A server event that comes back on a fixed cycle: the Reforger, the Halloween caravan.
+ * A server event that comes back on a fixed cycle: the Reforger.
  *
- * The next start is known exactly when the server says so ("Time Until Reforger: 1h 57m 17s",
- * "Starting in 1 minute!") and otherwise estimated from the last start plus the cycle. The cycle
- * is learned from two starts in a row, and starts at a default that matches what was observed.
+ * The next start is known exactly when the server says so ("Time Until Reforger: 1h 57m 17s")
+ * and otherwise estimated from the last start plus the cycle. The cycle is learned from two
+ * starts in a row, and starts at a default that matches what was observed.
  * When the estimate passes unseen (the player was elsewhere and missed the broadcast) it rolls on
  * by whole cycles, still marked as an estimate.
  *
@@ -56,8 +58,8 @@ public final class RecurringEvent {
 
     /**
      * The event started now. Two starts teach the cycle. Starts missed in between (the player was
-     * away) make the gap a few cycles long, so it is split into as many cycles as fit: 90 minutes
-     * after a 45 minute cycle is two caravans, not a 90 minute cycle.
+     * away) make the gap a few cycles long, so it is split into as many cycles as fit: a gap of
+     * two cycles is two visits, not one cycle twice as long.
      */
     public void started(long now) {
         if (s.lastStart > 0L && now - s.lastStart > 60_000L) {
@@ -65,8 +67,8 @@ public final class RecurringEvent {
             long cycle = cycleMs();
             long cycles = Math.max(1L, Math.round((double) gap / cycle));
             long each = gap / cycles;
-            // Split only when the pieces come out close to the cycle: 68 minutes is one late
-            // caravan, not two of 34.
+            // Split only when the pieces come out close to the cycle: a little over one cycle is
+            // one late visit, not two short ones.
             boolean fits = cycles == 1L || Math.abs(each - cycle) <= cycle / 6;
             if (fits && each >= minCycleMs && each <= maxCycleMs) {
                 s.cycleMs = each;
@@ -150,43 +152,20 @@ public final class RecurringEvent {
 
     /** The time in "Time Until Reforger: 1h 57m 17s", or -1. */
     public static long reforgerCountdown(String line) {
-        java.util.regex.Matcher m = REFORGER_IN.matcher(HalloweenText.strip(line));
+        java.util.regex.Matcher m = REFORGER_IN.matcher(ServerText.strip(line));
         return m.matches() ? duration(m.group(1)) : -1L;
     }
 
     public static boolean reforgerArrived(String line) {
-        return HalloweenText.strip(line).equalsIgnoreCase("The Reforger has arrived to town!");
+        return ServerText.strip(line).equalsIgnoreCase("The Reforger has arrived to town!");
     }
 
     public static boolean reforgerDeparted(String line) {
-        return HalloweenText.strip(line).equalsIgnoreCase("The Reforger has departed!");
-    }
-
-    /** "PROTECT THE CARAVAN", in capitals: the one-minute warning, not the start. */
-    public static boolean caravanWarning(String line) {
-        return HalloweenText.strip(line).equals("PROTECT THE CARAVAN");
-    }
-
-    public static boolean caravanStarted(String line) {
-        return HalloweenText.strip(line).equalsIgnoreCase("The caravan is leaving for the nether portal!");
-    }
-
-    public static boolean caravanEnded(String line) {
-        String s = HalloweenText.strip(line);
-        return s.equalsIgnoreCase("Caravan Delivered!") || s.equalsIgnoreCase("Caravan Destroyed!");
+        return ServerText.strip(line).equalsIgnoreCase("The Reforger has departed!");
     }
 
     /** Reforger: there for 15 minutes, back about 3h15m after it arrived (observed October 2026). */
     public static RecurringEvent reforger() {
         return new RecurringEvent(195L * 60_000L, 60L * 60_000L, 6L * 3_600_000L, 15L * 60_000L);
-    }
-
-    /**
-     * Caravan: every 45 minutes; a run took 2.5 to 4 minutes in the October 2026 logs, so one with
-     * no end heard is taken as over after 6. The learned cycle stays within 30 to 60 minutes, so a
-     * stray gap can never stretch the countdown to an hour and a half.
-     */
-    public static RecurringEvent caravan() {
-        return new RecurringEvent(45L * 60_000L, 30L * 60_000L, 60L * 60_000L, 6L * 60_000L);
     }
 }

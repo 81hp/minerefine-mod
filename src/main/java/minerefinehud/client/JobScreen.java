@@ -3,9 +3,11 @@ package minerefinehud.client;
 import minerefinehud.hud.Theme;
 import minerefinehud.job.JobCalc;
 import minerefinehud.job.JobWorlds;
+import minerefinehud.tung.TungMode;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 
 import java.util.ArrayList;
@@ -67,7 +69,7 @@ public final class JobScreen extends Screen {
     }
 
     private int accent() {
-        return Theme.parseOr(config.menuAccent, 0xFFFFD24A);
+        return TungMode.menuAccent(Theme.parseOr(config.menuAccent, 0xFFFFD24A));
     }
 
     private OptionalDouble rate() {
@@ -230,7 +232,7 @@ public final class JobScreen extends Screen {
     public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
         int l = left();
         int a = accent();
-        Smooth.rect(context, l, 6, winW(), this.height - 12, 6f, 0xF0182221);
+        Smooth.rect(context, l, 6, winW(), this.height - 12, 6f, (TungMode.menuBackground(0xFF182221) & 0xFFFFFF) | 0xF0000000);
         Smooth.ring(context, l, 6, winW(), this.height - 12, 6f, 1f, Smooth.alpha(a, 0.7f));
         chips.paint(context, this.font, mouseX, mouseY, a);
         super.extractRenderState(context, mouseX, mouseY, delta);
@@ -238,7 +240,10 @@ public final class JobScreen extends Screen {
         int x = l + 12;
         int rx = x + colW() + 12;
         context.text(this.font, this.title.getString(), x, 15, a, false);
-        context.text(this.font, "Rate", x + 100, 15, Chips.MUTED, false);
+        context.text(this.font, RATE, x + 100, 15, Chips.MUTED, false);
+        if (TungMode.on()) {
+            drawTung(context, x, rx);
+        }
         OptionalDouble r = rate();
         String parsed = r.isPresent() ? "= " + JobCalc.mats(r.getAsDouble()) + " / credit" : "try 1B or 1.25B/1c";
         context.text(this.font, Chips.fit(this.font, parsed, winW() - 24 - (RATE_LABEL_W + 100 + 84 + 6)),
@@ -270,6 +275,43 @@ public final class JobScreen extends Screen {
                         this.height - 46, 0xFFE0B060, false);
             }
         }
+    }
+
+    /** The word in front of the rate box; clicking it is the secret Tung Tung Tung switch. */
+    private static final String RATE = "Rate";
+
+    /** The middle of the word "Rate", where the secret switch is. The game test clicks it. */
+    public double[] rateWord() {
+        return new double[] { left() + 12 + 100 + this.font.width(RATE) / 2.0, 19 };
+    }
+
+    private boolean onRate(double mx, double my) {
+        int x = left() + 12 + 100;
+        return mx >= x - 1 && mx < x + this.font.width(RATE) + 1 && my >= 14 && my < 25;
+    }
+
+    @Override
+    public boolean mouseClicked(MouseButtonEvent click, boolean doubled) {
+        if (click.button() == 0 && onRate(click.x(), click.y())) {
+            if (TungMode.toggle()) {
+                TungClient.drum();
+            }
+            return true;
+        }
+        return super.mouseClicked(click, doubled);
+    }
+
+    /** Tung Tung Tung Sahur standing in the gap between the page buttons and the job's buttons. */
+    private void drawTung(GuiGraphicsExtractor context, int x, int rx) {
+        // From under the mine list down to the window's bottom edge.
+        int h = 40;
+        int w = TungMode.widthFor(h);
+        int from = x + 52;
+        int to = rx - 4;
+        if (to - from < w) {
+            return;
+        }
+        TungClient.draw(context, from + (to - from - w) / 2, this.height - 10 - h, h);
     }
 
     @Override

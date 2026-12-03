@@ -31,6 +31,7 @@ public final class LayoutTests {
         scaleStaysSane();
         scaledPanelsStayOnScreen();
         coloursParse();
+        remindersStackAsBubbles();
 
         System.out.println();
         System.out.println("passed: " + passed + "   failed: " + failed);
@@ -213,6 +214,92 @@ public final class LayoutTests {
         eq("background off", 0, Theme.background(0));
         eq("background half", 0x80000000, Theme.background(50));
         eq("background clamped", 0xFF000000, Theme.background(400));
+    }
+
+    /** Two reminders at once: each its own bubble, never overlapping, stacking away from the edge. */
+    private static void remindersStackAsBubbles() {
+        java.util.List<int[]> two = java.util.List.of(new int[] {300, 30}, new int[] {200, 30});
+
+        // Top centre, the default: the first where a single reminder would be, the next below it.
+        HudLayout.Placement top = new HudLayout.Placement(Anchor.TOP_CENTER, 0, 40);
+        java.util.List<HudLayout.Rect> t = HudLayout.stack(top, two, 4, W, H);
+        HudLayout.Rect single = HudLayout.place(top, 300, 30, W, H);
+        eq("top: first where one alone would be", single, t.get(0));
+        eq("top: second below with the gap", t.get(0).y() + 30 + 4, t.get(1).y());
+        eq("top: both centred", t.get(0).centerX(), t.get(1).centerX());
+
+        // Bottom right: the first stays at the bottom, the next goes up, both against the right.
+        HudLayout.Placement bottom = new HudLayout.Placement(Anchor.BOTTOM_RIGHT, -10, -20);
+        java.util.List<HudLayout.Rect> b = HudLayout.stack(bottom, two, 4, W, H);
+        eq("bottom: first where one alone would be", HudLayout.place(bottom, 300, 30, W, H), b.get(0));
+        eq("bottom: second above with the gap", b.get(0).y() - 4 - 30, b.get(1).y());
+        eq("bottom: right edges line up", b.get(0).x() + 300, b.get(1).x() + 200);
+
+        // Middle: a second reminder never moves the first.
+        for (Anchor a : Anchor.values()) {
+            HudLayout.Placement at = new HudLayout.Placement(a, 0, 0);
+            eq(a + ": first unmoved by a second", HudLayout.place(at, 300, 30, W, H),
+                    HudLayout.stack(at, two, 4, W, H).get(0));
+        }
+
+        // A stack too long for the screen slides back on rather than running off it.
+        java.util.List<int[]> tall = java.util.List.of(new int[] {100, 400}, new int[] {100, 400}, new int[] {100, 200});
+        java.util.List<HudLayout.Rect> m = HudLayout.stack(new HudLayout.Placement(Anchor.CENTER, 0, 0), tall, 4, W, H);
+        eq("long stack: last ends on screen", true, m.get(2).y() + m.get(2).height() <= H);
+        eq("long stack: first still on screen", true, m.get(0).y() >= 0);
+        java.util.List<HudLayout.Rect> u = HudLayout.stack(new HudLayout.Placement(Anchor.BOTTOM_CENTER, 0, 0), tall, 4, W, H);
+        eq("long stack upward: last starts on screen", true, u.get(2).y() >= 0);
+
+        // Taller than the screen: pinned to the near edge, never past the far one.
+        java.util.List<int[]> huge = java.util.List.of(new int[] {100, 700}, new int[] {100, 700});
+        java.util.List<HudLayout.Rect> hd = HudLayout.stack(new HudLayout.Placement(Anchor.TOP_LEFT, 0, 0), huge, 4, W, H);
+        eq("taller than the screen, down: first at the top", 0, hd.get(0).y());
+        java.util.List<HudLayout.Rect> hu = HudLayout.stack(new HudLayout.Placement(Anchor.BOTTOM_LEFT, 0, 0), huge, 4, W, H);
+        eq("taller than the screen, up: first at the bottom", H, hu.get(0).y() + hu.get(0).height());
+
+        // A first bubble dragged partly off screen stays exactly where a single one would.
+        for (int off : new int[] {5000, -5000}) {
+            for (Anchor a : Anchor.values()) {
+                HudLayout.Placement far = new HudLayout.Placement(a, 0, off);
+                eq(a + " offset " + off + ": one alone unmoved", HudLayout.place(far, 300, 30, W, H),
+                        HudLayout.stack(far, java.util.List.of(new int[] {300, 30}), 4, W, H).get(0));
+            }
+        }
+
+        // A wider later bubble never hangs off the side.
+        java.util.List<HudLayout.Rect> wide = HudLayout.stack(new HudLayout.Placement(Anchor.TOP_RIGHT, 0, 0),
+                java.util.List.of(new int[] {100, 30}, new int[] {W - 10, 30}), 4, W, H);
+        eq("wider second bubble stays on screen", true, wide.get(1).x() >= 0 && wide.get(1).x() + W - 10 <= W);
+
+        // Left: left edges line up.
+        java.util.List<HudLayout.Rect> l = HudLayout.stack(new HudLayout.Placement(Anchor.MIDDLE_LEFT, 5, 0), two, 4, W, H);
+        eq("left: left edges line up", l.get(0).x(), l.get(1).x());
+        eq("middle: second below", l.get(0).y() + 34, l.get(1).y());
+
+        // Never overlapping, for many and for every anchor.
+        java.util.List<int[]> five = new java.util.ArrayList<>();
+        for (int i = 0; i < 5; i++) {
+            five.add(new int[] {100 + 40 * i, 24});
+        }
+        boolean apart = true;
+        for (Anchor a : Anchor.values()) {
+            java.util.List<HudLayout.Rect> r = HudLayout.stack(new HudLayout.Placement(a, 0, 0), five, 3, W, H);
+            for (int i = 0; i < r.size(); i++) {
+                for (int j = i + 1; j < r.size(); j++) {
+                    HudLayout.Rect p = r.get(i);
+                    HudLayout.Rect q = r.get(j);
+                    boolean overlap = p.x() < q.x() + q.width() && q.x() < p.x() + p.width()
+                            && p.y() < q.y() + q.height() && q.y() < p.y() + p.height();
+                    apart &= !overlap;
+                }
+                apart &= r.get(i).y() >= 0 && r.get(i).y() + r.get(i).height() <= H;
+            }
+        }
+        eq("five bubbles: apart and on screen at every anchor", true, apart);
+
+        eq("one: same as a single panel", HudLayout.place(top, 300, 30, W, H),
+                HudLayout.stack(top, java.util.List.of(new int[] {300, 30}), 4, W, H).get(0));
+        eq("none: nothing", 0, HudLayout.stack(top, java.util.List.of(), 4, W, H).size());
     }
 
     private static void eq(String what, Object expected, Object actual) {

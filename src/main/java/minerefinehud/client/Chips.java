@@ -52,7 +52,7 @@ final class Chips {
     void paint(GuiGraphicsExtractor context, Font font, int mouseX, int mouseY, int accent) {
         for (Cell c : cells) {
             boolean over = mouseX >= c.x() && mouseX < c.x() + c.w() && mouseY >= c.y() && mouseY < c.y() + c.h();
-            int fill = c.selected() ? Smooth.alpha(accent, 0.28f) : over ? HOVER : RAISED;
+            int fill = c.selected() ? Smooth.alpha(accent, 0.28f) : over ? hover() : raised();
             Smooth.rect(context, c.x(), c.y(), c.w(), c.h(), RADIUS, fill);
             if (c.selected()) {
                 Smooth.ring(context, c.x(), c.y(), c.w(), c.h(), RADIUS, 1f, accent);
@@ -70,6 +70,15 @@ final class Chips {
                         c.off() ? OFF : c.selected() ? 0xFFFFFFFF : MUTED, false);
             }
         }
+    }
+
+    /** The chip colours, in wood while the Tung Tung Tung mode is on. */
+    private static int raised() {
+        return minerefinehud.tung.TungMode.on() ? 0xFF3A2614 : RAISED;
+    }
+
+    private static int hover() {
+        return minerefinehud.tung.TungMode.on() ? 0xFF4E341C : HOVER;
     }
 
     static String fit(Font font, String text, int width) {

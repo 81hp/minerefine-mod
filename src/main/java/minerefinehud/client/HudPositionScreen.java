@@ -158,13 +158,14 @@ public final class HudPositionScreen extends Screen {
             context.fill(rect.x(), rect.y(), rect.x() + rect.width(), rect.y() + rect.height(), PREVIEW_BACKDROP);
             HudRenderer.render(context, painted.get(i), rect, shownScale(i));
 
-            int outline = i == selected ? 0xFFFFD24A : i == hovered ? 0xCCFFFFFF : 0x66FFFFFF;
+            int pick = minerefinehud.tung.TungMode.menuAccent(0xFFFFD24A);
+            int outline = i == selected ? pick : i == hovered ? 0xCCFFFFFF : 0x66FFFFFF;
             context.outline(rect.x(), rect.y(), rect.width(), rect.height(), outline);
 
             // Label outside the panel, above it unless that would be off screen.
             int labelY = rect.y() >= 11 ? rect.y() - 10 : rect.y() + rect.height() + 2;
-            context.text(this.font, panels.get(i).label(),
-                    rect.x(), labelY, i == selected ? 0xFFFFD24A : 0xFFAAAAAA);
+            context.text(this.font, minerefinehud.tung.TungMode.title(panels.get(i).label()),
+                    rect.x(), labelY, i == selected ? pick : 0xFFAAAAAA);
         }
 
         context.centeredText(this.font,
@@ -173,7 +174,7 @@ public final class HudPositionScreen extends Screen {
 
         HudLayout.Placement p = placements.get(selected);
         context.centeredText(this.font,
-                Component.literal(panels.get(selected).label() + ": " + p.anchor().label()
+                Component.literal(minerefinehud.tung.TungMode.title(panels.get(selected).label()) + ": " + p.anchor().label()
                         + "   offset " + p.offsetX() + ", " + p.offsetY()
                         + "   size " + String.format(Locale.ROOT, "%.2f", scales.get(selected)) + "x"),
                 this.width / 2, 26, 0xFFAAAAAA);

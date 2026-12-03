@@ -238,7 +238,9 @@ public final class MinerefineHudClient implements ClientModInitializer {
                     }
                 });
         extras.register();
-        new ChangelogClient(dir, () -> minerefinehud.hud.Theme.parseOr(config.menuAccent, 0xFFFFD24A)).register();
+        new ChangelogClient(dir, () -> minerefinehud.tung.TungMode.menuAccent(
+                minerefinehud.hud.Theme.parseOr(config.menuAccent, 0xFFFFD24A))).register();
+        TungClient.register();
         turretLevels = new TurretLevelsClient(config, () -> config.save(configFile), reforger::seenMineRefine);
         turretLevels.register();
         salvageGuard = new SalvageGuardClient(config);
@@ -872,10 +874,14 @@ public final class MinerefineHudClient implements ClientModInitializer {
         HudStyle style = config.style();
         Theme theme = config.theme();
 
-        drawPanel(context, client, HudModel.costPanel(mineCosts, upgradeView(), options),
+        HudLayout.Rect mine = drawPanel(context, client, HudModel.costPanel(mineCosts, upgradeView(), options),
                 config.minePlacement(), config.mineLook, style, theme);
-        drawPanel(context, client, HudModel.progressPanel(progressViews, options.progressLines()),
-                config.progressPlacement(), config.progressLook, style, theme);
+        if (mine != null && minerefinehud.tung.TungMode.on()) {
+            drawTungBeside(context, mine);
+        }
+        List<HudModel.Line> progress = HudModel.progressPanel(progressViews, options.progressLines());
+        drumWhenFull(progress);
+        drawPanel(context, client, progress, config.progressPlacement(), config.progressLook, style, theme);
         drawPanel(context, client, extras.miningPanel(progressViews, miningBalance()),
                 config.miningPlacement(), config.miningLook, style, theme);
         drawPanel(context, client, extras.statsPanel(), config.statsPlacement(), config.statsLook, style, theme);
@@ -893,8 +899,7 @@ public final class MinerefineHudClient implements ClientModInitializer {
         List<String> otherAlerts = new java.util.ArrayList<>(reforger.alerts(now, false));
         otherAlerts.addAll(extras.beaconAlerts(now));
         otherAlerts.addAll(extras.outpostAlerts(now));
-        drawPanel(context, client, HudModel.alertPanel(due, otherAlerts),
-                config.alertPlacement(), config.alertLook, style, theme);
+        drawAlerts(context, client, HudModel.alertPanel(due, otherAlerts), style, theme);
     }
 
     /** The balance of the mine the mining panel measures, as the action bar last showed it. */
@@ -907,16 +912,85 @@ public final class MinerefineHudClient implements ClientModInitializer {
                 .orElse(java.util.OptionalLong.empty());
     }
 
-    private void drawPanel(net.minecraft.client.gui.GuiGraphicsExtractor context, Minecraft client,
-                           List<HudModel.Line> lines, HudLayout.Placement placement, ModConfig.Look look,
-                           HudStyle style, Theme theme) {
+    /** Panel pixels between two reminder bubbles, before scaling. */
+    private static final int ALERT_GAP = 3;
+
+    /**
+     * The reminders, each in its own bubble, stacked from where the reminder panel is placed: two
+     * at once (a boss and the Beacon Mine, say) read as two messages rather than one box.
+     */
+    private void drawAlerts(net.minecraft.client.gui.GuiGraphicsExtractor context, Minecraft client,
+                            List<HudModel.Line> lines, HudStyle style, Theme theme) {
         if (lines.isEmpty()) {
             return;
         }
+        HudRenderer.Look look = HudRenderer.Look.of(config, config.alertLook, style, theme);
+        double scale = config.effectiveScale(config.alertLook);
+        List<minerefinehud.hud.PanelPainter.Painted> bubbles = new java.util.ArrayList<>();
+        List<int[]> sizes = new java.util.ArrayList<>();
+        for (HudModel.Line line : lines) {
+            var painted = HudRenderer.paint(client.font, List.of(line), look);
+            if (painted.isEmpty()) {
+                continue;
+            }
+            bubbles.add(painted);
+            sizes.add(new int[] { HudLayout.scaled(painted.width(), scale), HudLayout.scaled(painted.height(), scale) });
+        }
+        List<HudLayout.Rect> rects = HudLayout.stack(config.alertPlacement(), sizes,
+                HudLayout.scaled(ALERT_GAP, scale), context.guiWidth(), context.guiHeight());
+        for (int i = 0; i < rects.size(); i++) {
+            HudRenderer.render(context, bubbles.get(i), rects.get(i), scale);
+        }
+    }
+
+    /** @return where the panel was drawn, or null when it had nothing to show */
+    private HudLayout.Rect drawPanel(net.minecraft.client.gui.GuiGraphicsExtractor context, Minecraft client,
+                           List<HudModel.Line> lines, HudLayout.Placement placement, ModConfig.Look look,
+                           HudStyle style, Theme theme) {
+        if (lines.isEmpty()) {
+            return null;
+        }
         var painted = HudRenderer.paint(client.font, lines, HudRenderer.Look.of(config, look, style, theme));
+        if (painted.isEmpty()) {
+            return null;
+        }
         double scale = config.effectiveScale(look);
         HudLayout.Rect rect = HudRenderer.rect(painted, placement, scale, context.guiWidth(), context.guiHeight());
         HudRenderer.render(context, painted, rect, scale);
+        return rect;
+    }
+
+    /**
+     * Tung Tung Tung Sahur beside the mine panel, as tall as it: on its left, or on its right
+     * when the panel sits against the left edge.
+     */
+    private void drawTungBeside(net.minecraft.client.gui.GuiGraphicsExtractor context, HudLayout.Rect rect) {
+        minerefinehud.tung.TungMode.beside(rect.x(), rect.y(), rect.width(), rect.height(),
+                context.guiWidth(), context.guiHeight()).ifPresent(box -> TungClient.draw(context, box));
+    }
+
+    /**
+     * The drum, when the mode is on and a progress bar shown just filled up. Keyed on the upgrade
+     * itself (slot, mine, piece, level, amount) rather than its line, so bars moving around the
+     * panel never sound; buying the upgrade moves to the next level, a new bar, so that is quiet
+     * too. The planner calls a bar FINISHED the moment it can be afforded: that is the 100% wanted.
+     */
+    private void drumWhenFull(List<HudModel.Line> shown) {
+        if (!minerefinehud.tung.TungMode.on() || shown.isEmpty()) {
+            return;
+        }
+        boolean full = false;
+        for (ProgressPlanner.ProgressView v : progressViews) {
+            if (v.state() != ProgressPlanner.State.TRACKING && v.state() != ProgressPlanner.State.FINISHED) {
+                continue;
+            }
+            String key = v.slot() + "|" + v.mine() + "|" + v.gear() + "|" + v.targetLevel() + "|" + v.toLevel()
+                    + "x" + v.quantity();
+            full |= minerefinehud.tung.TungMode.filledUp(key, v.fraction());
+        }
+        if (full) {
+            TungClient.drum();
+        }
     }
 
     /** Timers for the dimension the player is in, or every dimension if they chose that. */

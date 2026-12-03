@@ -54,7 +54,7 @@ public final class PriceScreen extends Screen {
     }
 
     private int accent() {
-        return Theme.parseOr(config.menuAccent, 0xFFFFD24A);
+        return minerefinehud.tung.TungMode.menuAccent(Theme.parseOr(config.menuAccent, 0xFFFFD24A));
     }
 
     @Override
@@ -125,7 +125,7 @@ public final class PriceScreen extends Screen {
     public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
         int l = left();
         int a = accent();
-        Smooth.rect(context, l, 6, winW(), this.height - 12, 6f, 0xF0182221);
+        Smooth.rect(context, l, 6, winW(), this.height - 12, 6f, (minerefinehud.tung.TungMode.menuBackground(0xFF182221) & 0xFFFFFF) | 0xF0000000);
         Smooth.ring(context, l, 6, winW(), this.height - 12, 6f, 1f, Smooth.alpha(a, 0.7f));
         chips.paint(context, this.font, mouseX, mouseY, a);
         super.extractRenderState(context, mouseX, mouseY, delta);

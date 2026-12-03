@@ -6,6 +6,7 @@ import minerefinehud.hud.HudModel;
 import minerefinehud.hud.HudStyle;
 import minerefinehud.hud.PanelPainter;
 import minerefinehud.hud.Theme;
+import minerefinehud.tung.TungMode;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -42,8 +43,10 @@ public final class HudRenderer {
         }
     }
 
+    /** Every panel goes through here, the HUD's and the menus' previews, so the Tung Tung Tung look is applied once. */
     public static PanelPainter.Painted paint(Font font, List<HudModel.Line> lines, Look look) {
-        return PanelPainter.paint(lines, look.style(), look.background(), look.opacity(), look.theme(), font::width);
+        return PanelPainter.paint(TungMode.retitle(lines), look.style(), look.background(), look.opacity(),
+                TungMode.theme(look.theme()), font::width);
     }
 
     /** Where a panel lands on screen at this scale. Also what the position screen hit-tests. */

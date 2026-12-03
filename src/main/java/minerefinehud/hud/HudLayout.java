@@ -64,6 +64,64 @@ public final class HudLayout {
         return new Rect(x, y, panelWidth, panelHeight);
     }
 
+    /**
+     * Rectangles for several panels that share one placement, one under the other with
+     * {@code gap} between, each its own bubble: the reminders. The first goes exactly where a
+     * single panel would, so a second appearing never moves it; the others stack away from the
+     * screen edge it is anchored to (down from the top or the middle, up from the bottom), lined
+     * up with it by the anchor's side. Only a stack that would run off screen is moved back on.
+     *
+     * @param sizes width and height of each panel, already scaled, in order
+     * @return one rectangle per size, in the same order
+     */
+    public static java.util.List<Rect> stack(Placement placement, java.util.List<int[]> sizes, int gap,
+                                             int screenWidth, int screenHeight) {
+        if (sizes.isEmpty()) {
+            return java.util.List.of();
+        }
+        Rect first = place(placement, sizes.get(0)[0], sizes.get(0)[1], screenWidth, screenHeight);
+        boolean upward = placement.anchor().vertical() == Anchor.Vertical.BOTTOM;
+
+        Rect[] out = new Rect[sizes.size()];
+        out[0] = first;
+        int top = first.y();
+        int bottom = first.y() + first.height();
+        for (int i = 1; i < sizes.size(); i++) {
+            int w = sizes.get(i)[0];
+            int h = sizes.get(i)[1];
+            int x = switch (placement.anchor().horizontal()) {
+                case LEFT -> first.x();
+                case CENTER -> first.x() + (first.width() - w) / 2;
+                case RIGHT -> first.x() + first.width() - w;
+            };
+            if (w <= screenWidth) {
+                x = Math.max(0, Math.min(screenWidth - w, x));
+            }
+            int y = upward ? top - gap - h : bottom + gap;
+            out[i] = new Rect(x, y, w, h);
+            top = Math.min(top, y);
+            bottom = Math.max(bottom, y + h);
+        }
+
+        // Many at once on a small screen: slide the whole stack back on, first bubble included.
+        // Only what the stacked bubbles add counts: a first bubble already dragged partly off
+        // screen stays where a single one would be.
+        int firstTop = first.y();
+        int firstBottom = first.y() + first.height();
+        int shift = 0;
+        if (upward && top < Math.min(0, firstTop)) {
+            shift = Math.min(Math.min(0, firstTop) - top, Math.max(0, screenHeight - firstBottom));
+        } else if (!upward && bottom > Math.max(screenHeight, firstBottom)) {
+            shift = -Math.min(bottom - Math.max(screenHeight, firstBottom), Math.max(0, firstTop));
+        }
+        if (shift != 0) {
+            for (int i = 0; i < out.length; i++) {
+                out[i] = new Rect(out[i].x(), out[i].y() + shift, out[i].width(), out[i].height());
+            }
+        }
+        return java.util.List.of(out);
+    }
+
     private static int clamp(int value, int size, int limit) {
         int min = MIN_VISIBLE - size;
         int max = limit - MIN_VISIBLE;

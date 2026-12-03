@@ -366,14 +366,14 @@ public final class PanelPainter {
             switch (background) {
                 case NONE -> {
                 }
-                case SHADE -> fill(0, 0, width, height, Theme.background(opacity));
+                case SHADE -> fill(0, 0, width, height, theme.panelBackground(opacity));
                 case SMOOTH -> {
-                    int bg = Theme.background(opacity);
+                    int bg = theme.panelBackground(opacity);
                     ops.add(new Round(0, 0, width, height, SMOOTH_RADIUS, bg, bg, false));
                     ops.add(new Ring(0, 0, width, height, SMOOTH_RADIUS, 1f, Theme.alpha(theme.frame(), 70)));
                 }
                 case FRAMED -> {
-                    fill(0, 0, width, height, Theme.background(opacity));
+                    fill(0, 0, width, height, theme.panelBackground(opacity));
                     int edge = Theme.alpha(theme.frame(), 80);
                     fill(0, 0, width, 1, edge);
                     fill(0, height - 1, width, height, edge);
@@ -382,7 +382,7 @@ public final class PanelPainter {
                 }
                 case TOOLTIP -> {
                     // Minecraft's item tooltip: notched corners, a coloured edge fading downwards.
-                    int bg = Theme.alpha(0xFF100010, opacity);
+                    int bg = Theme.alpha(theme.panel() == Theme.BLACK ? 0xFF100010 : theme.panel(), opacity);
                     fill(1, 0, width - 1, height, bg);
                     fill(0, 1, 1, height - 1, bg);
                     fill(width - 1, 1, width, height - 1, bg);

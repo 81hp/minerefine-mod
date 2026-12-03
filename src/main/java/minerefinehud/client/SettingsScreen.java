@@ -71,6 +71,20 @@ public final class SettingsScreen extends Screen {
     private static final int UI_FG = 0xFFE3ECE8;
     private static final int UI_MUTED = 0xFF8FA49E;
     private static final int UI_OFF = 0xFF4A5856;
+
+    /** The row, hover and line colours, in wood while the Tung Tung Tung mode is on. */
+    private static int uiRaised() {
+        return minerefinehud.tung.TungMode.on() ? 0xFF3A2614 : UI_RAISED;
+    }
+
+    private static int uiHover(int normal) {
+        // Wood at the same see-through as the colour it stands in for.
+        return minerefinehud.tung.TungMode.on() ? (normal & 0xFF000000) | 0x4E341C : normal;
+    }
+
+    private static int uiLine() {
+        return minerefinehud.tung.TungMode.on() ? 0xFF54381F : UI_LINE;
+    }
     private static final int DEFAULT_ACCENT = 0xFFFFD24A;
     private static final int DEFAULT_MENU_BACKGROUND = 0xFF182221;
 
@@ -176,7 +190,7 @@ public final class SettingsScreen extends Screen {
 
     /** The menu's accent colour, from the setting. */
     private int accent() {
-        return Theme.parseOr(config.menuAccent, DEFAULT_ACCENT);
+        return minerefinehud.tung.TungMode.menuAccent(Theme.parseOr(config.menuAccent, DEFAULT_ACCENT));
     }
 
     /** Dark or light text that reads on the accent colour. */
@@ -1519,8 +1533,8 @@ public final class SettingsScreen extends Screen {
                 int by = ty + b[1];
                 boolean on = i == picked;
                 boolean usable = enabled.test(i);
-                int edge = on ? accent() : usable && i == hovered ? UI_MUTED : UI_LINE;
-                box(context, bx, by, b[2], 14, on ? accent() : UI_RAISED, edge);
+                int edge = on ? accent() : usable && i == hovered ? UI_MUTED : uiLine();
+                box(context, bx, by, b[2], 14, on ? accent() : uiRaised(), edge);
                 int ink = on ? ink() : usable ? UI_FG : UI_OFF;
                 context.text(font, options[i], bx + (b[2] - font.width(options[i])) / 2, by + 3, ink, false);
             }
@@ -1592,12 +1606,12 @@ public final class SettingsScreen extends Screen {
             int trackY = ty + 11 + 3;
             double f = (Math.max(min, Math.min(max, get.getAsDouble())) - min) / (max - min);
             int knob = x + 3 + (int) Math.round(f * (w - 6));
-            Smooth.rect(context, x, trackY, w, 4, 2f, UI_LINE);
+            Smooth.rect(context, x, trackY, w, 4, 2f, uiLine());
             if (on) {
                 Smooth.rect(context, x, trackY, Math.max(4, knob - x), 4, 2f, accent());
             }
             boolean hover = on && (dragging == this || contains(mx, my));
-            box(context, knob - 3, ty + 11, 6, 10, on ? (hover ? UI_FG : 0xFFCCD6D2) : UI_OFF, UI_LINE);
+            box(context, knob - 3, ty + 11, 6, 10, on ? (hover ? UI_FG : 0xFFCCD6D2) : UI_OFF, uiLine());
         }
 
         @Override
@@ -1640,7 +1654,7 @@ public final class SettingsScreen extends Screen {
         void draw(GuiGraphicsExtractor context, int mx, int my) {
             int ty = top();
             boolean on = get.getAsBoolean();
-            box(context, x, ty + 1, 9, 9, on ? accent() : UI_RAISED, contains(mx, my) ? UI_MUTED : on ? accent() : UI_LINE);
+            box(context, x, ty + 1, 9, 9, on ? accent() : uiRaised(), contains(mx, my) ? UI_MUTED : on ? accent() : uiLine());
             if (on) {
                 // A small tick, in pixels.
                 context.fill(x + 2, ty + 5, x + 3, ty + 7, ink());
@@ -1703,7 +1717,7 @@ public final class SettingsScreen extends Screen {
         @Override
         void draw(GuiGraphicsExtractor context, int mx, int my) {
             int ty = top();
-            box(context, x, ty, w, h, UI_RAISED, contains(mx, my) ? UI_MUTED : UI_LINE);
+            box(context, x, ty, w, h, uiRaised(), contains(mx, my) ? UI_MUTED : uiLine());
             String t = trim(title, w - 8);
             context.text(font, t, x + (w - font.width(t)) / 2, ty + 3, UI_FG, false);
         }
@@ -1778,7 +1792,7 @@ public final class SettingsScreen extends Screen {
                 at += s + 2;
                 i++;
             }
-            box(context, at, ty + 11, s, s, UI_RAISED, hover == i ? UI_MUTED : UI_LINE);
+            box(context, at, ty + 11, s, s, uiRaised(), hover == i ? UI_MUTED : uiLine());
             context.text(font, "+", at + (s - font.width("+")) / 2 + 1, ty + 11 + (s - 7) / 2, UI_FG, false);
         }
 
@@ -1833,7 +1847,7 @@ public final class SettingsScreen extends Screen {
         void draw(GuiGraphicsExtractor context, int mx, int my) {
             boolean on = picked.getAsBoolean();
             if (on || contains(mx, my)) {
-                box(context, x, y, w, h, on ? UI_RAISED : 0x601B2726, on ? accent() : UI_LINE);
+                box(context, x, y, w, h, on ? uiRaised() : uiHover(0x601B2726), on ? accent() : uiLine());
             }
             int s = h - 4;
             Smooth.rect(context, x + 2, y + 2, s, s, 3f, 0x66000000);
@@ -1865,7 +1879,7 @@ public final class SettingsScreen extends Screen {
         void draw(GuiGraphicsExtractor context, int mx, int my) {
             boolean on = picked.getAsBoolean();
             if (on || contains(mx, my)) {
-                box(context, x, y, w, h, on ? UI_RAISED : 0x601B2726, on ? accent() : UI_LINE);
+                box(context, x, y, w, h, on ? uiRaised() : uiHover(0x601B2726), on ? accent() : uiLine());
             }
             context.text(font, trim(name, w - 8), x + 5, y + (h - 8) / 2 + 1, on ? UI_FG : UI_MUTED, false);
         }
@@ -1924,7 +1938,7 @@ public final class SettingsScreen extends Screen {
         @Override
         void draw(GuiGraphicsExtractor context, int mx, int my) {
             int s = w;
-            context.fill(x - 1, y - 1, x + s + 1, y + s + 1, UI_LINE);
+            context.fill(x - 1, y - 1, x + s + 1, y + s + 1, uiLine());
             for (int i = 0; i < s; i += 2) {
                 int top = Theme.hsv(pickHue, (i + 1) / (double) s, 1.0);
                 context.fillGradient(x + i, y, Math.min(x + s, x + i + 2), y + s, top, 0xFF000000);
@@ -1936,7 +1950,7 @@ public final class SettingsScreen extends Screen {
             Smooth.circle(context, kx + 0.5f, ky + 0.5f, 3.8f, Theme.hsv(pickHue, pickSat, pickVal));
 
             int hy = hueY();
-            context.fill(x - 1, hy - 1, x + s + 1, hy + 9, UI_LINE);
+            context.fill(x - 1, hy - 1, x + s + 1, hy + 9, uiLine());
             for (int i = 0; i < s; i++) {
                 context.fill(x + i, hy, x + i + 1, hy + 8, Theme.hsv(i * 360.0 / s, 1, 1));
             }
@@ -1946,7 +1960,7 @@ public final class SettingsScreen extends Screen {
 
             // The colour as it is now, beside the hex box.
             int py = hy + 8 + 6;
-            Smooth.rect(context, x - 1, py - 1, 18, 18, 4f, UI_LINE);
+            Smooth.rect(context, x - 1, py - 1, 18, 18, 4f, uiLine());
             Smooth.rect(context, x, py, 16, 16, 3f, pickedColour());
         }
 
@@ -2059,7 +2073,7 @@ public final class SettingsScreen extends Screen {
         }
         if (listScrolls()) {
             int[] bar = scrollbar();
-            Smooth.rect(context, listX + listWidth - 6, listTop + 2, 3, listBottom - listTop - 4, 1.5f, UI_LINE);
+            Smooth.rect(context, listX + listWidth - 6, listTop + 2, 3, listBottom - listTop - 4, 1.5f, uiLine());
             Smooth.rect(context, listX + listWidth - 6, bar[0], 3, bar[1] - bar[0], 1.5f, UI_MUTED);
         }
 
@@ -2087,14 +2101,18 @@ public final class SettingsScreen extends Screen {
         int w = c[2] - c[0];
         int h = c[3] - c[1];
         Smooth.shadow(context, c[0], c[1], w, h, 10, 3, 0x60000000);
-        int base = Theme.parseOr(config.menuBackground, DEFAULT_MENU_BACKGROUND);
+        int base = minerefinehud.tung.TungMode.menuBackground(Theme.parseOr(config.menuBackground, DEFAULT_MENU_BACKGROUND));
         Smooth.rect(context, c[0], c[1], w, h, 10, Smooth.alpha(base, 0.95f),
                 Smooth.alpha(Smooth.mix(base, 0xFF000000, 0.45f), 0.95f));
         Smooth.rectTop(context, c[0], c[1], w, 46, 10, Smooth.alpha(accent(), 0.14f), Smooth.alpha(accent(), 0f));
-        Smooth.ring(context, c[0], c[1], w, h, 10, 1f, UI_LINE);
+        Smooth.ring(context, c[0], c[1], w, h, 10, 1f, uiLine());
 
         Smooth.diamond(context, c[0] + 19, c[1] + 12, 4.4f, accent());
-        context.text(this.font, this.title.getString(), c[0] + 29, c[1] + 8, UI_FG, true);
+        context.text(this.font, minerefinehud.tung.TungMode.title(this.title.getString()), c[0] + 29, c[1] + 8, UI_FG, true);
+        if (minerefinehud.tung.TungMode.on()) {
+            // In the header's free right corner, above the tabs.
+            TungClient.draw(context, winRight() - minerefinehud.tung.TungMode.widthFor(20), c[1] + 2, 20);
+        }
         Smooth.rect(context, c[0] + 14, 51, w - 28, 1, 0, 0x14FFFFFF);
         Smooth.rect(context, c[0] + 14, c[3] - 26, w - 28, 1, 0, 0x14FFFFFF);
     }
@@ -2135,7 +2153,7 @@ public final class SettingsScreen extends Screen {
             float t = slide.getOrDefault(b, isOn ? 1f : 0f);
             t += ((isOn ? 1f : 0f) - t) * 0.3f;
             slide.put(b, t);
-            Smooth.rect(context, x, y, w, h, 6, hover ? 0xFF223231 : UI_RAISED);
+            Smooth.rect(context, x, y, w, h, 6, hover ? uiHover(0xFF223231) : uiRaised());
             if (w < 100) {
                 // Too narrow for the switch and a label: a dot says on or off.
                 context.text(this.font, trim(label, w - 22), x + 6, y + (h - 8) / 2, isOn ? UI_FG : UI_MUTED, false);
@@ -2150,7 +2168,7 @@ public final class SettingsScreen extends Screen {
             return;
         }
 
-        Smooth.rect(context, x, y, w, h, 6, !b.active ? 0x80141C1B : hover ? 0xFF2A3A38 : UI_RAISED);
+        Smooth.rect(context, x, y, w, h, 6, !b.active ? 0x80141C1B : hover ? uiHover(0xFF2A3A38) : uiRaised());
         if (hover) {
             Smooth.ring(context, x, y, w, h, 6, 1f, Smooth.alpha(accent(), 0.5f));
         }

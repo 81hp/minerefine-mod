@@ -23,3 +23,4 @@ echo; echo "=== timers ==="; java -cp "$OUT" minerefinehud.TimerTests
 echo; echo "=== style ==="; java -cp "$OUT" minerefinehud.StyleTests
 echo; echo "=== extras ==="; java -cp "$OUT" minerefinehud.ExtrasTests
 echo; echo "=== update ==="; java -cp "$OUT" minerefinehud.UpdateTests
+echo; echo "=== tung ==="; java -cp "$OUT" minerefinehud.TungTests

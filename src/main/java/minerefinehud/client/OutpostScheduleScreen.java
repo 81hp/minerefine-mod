@@ -80,14 +80,14 @@ public final class OutpostScheduleScreen extends Screen {
         long now = System.currentTimeMillis();
         ZoneId zone = ZoneId.systemDefault();
         boolean twelve = config.outpostTwelveHour;
-        int accent = Theme.parseOr(config.menuAccent, 0xFFFFD24A);
+        int accent = minerefinehud.tung.TungMode.menuAccent(Theme.parseOr(config.menuAccent, 0xFFFFD24A));
         int mid = this.width / 2;
 
         context.centeredText(this.font, this.title, mid, 14, WHITE);
         context.centeredText(this.font,
                 Component.literal("Open 5 minutes, then closed 4 hours."), mid, 30, MUTED);
 
-        int panel = (Theme.parseOr(config.menuBackground, 0xFF182221) & 0x00FFFFFF) | 0xE0000000;
+        int panel = (minerefinehud.tung.TungMode.menuBackground(Theme.parseOr(config.menuBackground, 0xFF182221)) & 0x00FFFFFF) | 0xE0000000;
         List<OutpostTimers.Schedule> rows = OutpostTimers.schedule(config.outpostData, now, SHOWN);
         if (rows.isEmpty()) {
             // No times always counts as stale, so init has asked for /outpost by now.

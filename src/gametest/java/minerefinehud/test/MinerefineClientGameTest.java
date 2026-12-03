@@ -6,6 +6,7 @@ import minerefinehud.client.BossPickScreen;
 import minerefinehud.client.Compat;
 import minerefinehud.client.ContainerClickHook;
 import minerefinehud.client.HudPositionScreen;
+import minerefinehud.client.JobScreen;
 import minerefinehud.client.MinerefineHudClient;
 import minerefinehud.client.ModConfig;
 import minerefinehud.client.OutpostScheduleScreen;
@@ -15,12 +16,15 @@ import minerefinehud.client.ShopScanner;
 import minerefinehud.client.TurretScreen;
 import minerefinehud.outpost.OutpostTimers;
 import minerefinehud.shop.ShopItemParser;
+import minerefinehud.tung.TungMode;
 import java.util.List;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestDedicatedServerContext;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.input.MouseButtonInfo;
 import net.minecraft.network.chat.Component;
 import org.lwjgl.glfw.GLFW;
 
@@ -204,6 +208,27 @@ public class MinerefineClientGameTest implements FabricClientGameTest {
                 context.waitTick();
                 check(sample.outpostTwelveHour, "the clock button did not switch to 12-hour");
                 context.takeScreenshot("minerefine-hud-outpost-schedule-12h");
+                context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
+                context.waitForScreen(SettingsScreen.class);
+
+                // The secret Tung Tung Tung mode: clicking the word "Rate" in the job calculator
+                // turns it on, the menus go wood and the picture is drawn; clicking again turns it off.
+                check(!TungMode.on(), "the Tung Tung Tung mode was on at launch");
+                context.runOnClient(client -> Compat.setScreen(client,
+                        new JobScreen(Compat.screen(client), sample, () -> {})));
+                context.waitForScreen(JobScreen.class);
+                clickRate(context);
+                check(TungMode.on(), "clicking Rate did not turn the Tung Tung Tung mode on");
+                context.waitTicks(15);
+                context.takeScreenshot("minerefine-hud-tung-job-calculator");
+                context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
+                context.waitForScreen(SettingsScreen.class);
+                context.takeScreenshot("minerefine-hud-tung-settings");
+                context.runOnClient(client -> Compat.setScreen(client,
+                        new JobScreen(Compat.screen(client), sample, () -> {})));
+                context.waitForScreen(JobScreen.class);
+                clickRate(context);
+                check(!TungMode.on(), "clicking Rate again did not turn the Tung Tung Tung mode off");
                 context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
                 context.waitForScreen(SettingsScreen.class);
 
@@ -582,5 +607,16 @@ public class MinerefineClientGameTest implements FabricClientGameTest {
         if (!ok) {
             throw new AssertionError(failure);
         }
+    }
+
+    /** Clicks the job calculator's "Rate" word, as the player would. */
+    private static void clickRate(ClientGameTestContext context) {
+        context.runOnClient(client -> {
+            if (Compat.screen(client) instanceof JobScreen job) {
+                double[] at = job.rateWord();
+                job.mouseClicked(new MouseButtonEvent(at[0], at[1], new MouseButtonInfo(0, 0)), false);
+            }
+        });
+        context.waitTick();
     }
 }

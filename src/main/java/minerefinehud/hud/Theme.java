@@ -15,9 +15,21 @@ import java.util.OptionalInt;
  *                    colour for a plain bar
  * @param frameEnd    the frame's colour at the bottom, fading from {@code frame}; the same
  *                    colour for a plain frame
+ * @param panel       the panel's background, at the panel's own opacity; black unless a theme
+ *                    (the Tung Tung Tung mode) says otherwise
  */
 public record Theme(int header, int label, int value, int good, int warn, int dim,
-                    int barFill, int barDone, int barTrack, int frame, int barFillEnd, int frameEnd) {
+                    int barFill, int barDone, int barTrack, int frame, int barFillEnd, int frameEnd,
+                    int panel) {
+
+    /** The panel background every theme had before themes could set one. */
+    public static final int BLACK = 0xFF000000;
+
+    /** On the usual black background. */
+    public Theme(int header, int label, int value, int good, int warn, int dim,
+                 int barFill, int barDone, int barTrack, int frame, int barFillEnd, int frameEnd) {
+        this(header, label, value, good, warn, dim, barFill, barDone, barTrack, frame, barFillEnd, frameEnd, BLACK);
+    }
 
     /** One colour for the whole bar and the whole frame. */
     public Theme(int header, int label, int value, int good, int warn, int dim,
@@ -83,7 +95,12 @@ public record Theme(int header, int label, int value, int good, int warn, int di
 
     /** A black panel background at this opacity, 0 to 100 percent. */
     public static int background(int opacityPercent) {
-        return alpha(0xFF000000, opacityPercent);
+        return alpha(BLACK, opacityPercent);
+    }
+
+    /** This theme's panel background at that opacity. */
+    public int panelBackground(int opacityPercent) {
+        return alpha(panel, opacityPercent);
     }
 
     /** The colour at this opacity, 0 to 100 percent, whatever its own alpha was. */

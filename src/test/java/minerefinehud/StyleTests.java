@@ -27,6 +27,7 @@ public final class StyleTests {
         percentages();
         linesKeepTheirText();
         neededLine();
+        trillionBarsToTheBillion();
         inlineIsTheClassicLook();
         columnsLineUp();
         iconsReplaceGearNames();
@@ -132,7 +133,7 @@ public final class StyleTests {
         eq("bar title", "Cobalt Pickaxe I  1.66b/1.84b", bars.get(0).text());
         eq("bar title kind", HudModel.Kind.PROGRESS, bars.get(0).kind());
         eq("bar title icon", "pickaxe", bars.get(0).icon());
-        eq("quantity title", "12x Icicle Chestplate IV  8.41b/26.6b", bars.get(2).text());
+        eq("quantity title", "12x Icicle Chestplate IV  8.41b/26.60b", bars.get(2).text());
         eq("finished title", "Icicle Sword II  finished  21.03b", bars.get(4).text());
         eq("finished fraction", 1.0, bars.get(4).progress());
     }
@@ -144,6 +145,23 @@ public final class StyleTests {
         yes("finished bar has no needed line", with.stream().noneMatch(l -> l.text().startsWith("0 ")));
         List<HudModel.Line> without = SamplePanels.progress(HudModel.ProgressLines.all());
         yes("off by default", without.stream().noneMatch(l -> l.text().endsWith("still needed")));
+    }
+
+    /** From a trillion up the bars write t to the billion and b to two decimals, so the exact progress is readable. */
+    private static void trillionBarsToTheBillion() {
+        List<minerefinehud.progress.ProgressPlanner.ProgressView> views = List.of(
+                new minerefinehud.progress.ProgressPlanner.ProgressView(minerefinehud.progress.ProgressSlot.PICKAXE,
+                        "Rosewood", "pickaxe", 1, minerefinehud.progress.ProgressPlanner.State.TRACKING,
+                        java.util.OptionalLong.of(1_669_680_000_000L), java.util.OptionalLong.of(1_294_567_890_123L),
+                        "Rosewood", 1, 1),
+                new minerefinehud.progress.ProgressPlanner.ProgressView(minerefinehud.progress.ProgressSlot.SWORD,
+                        "Rosewood", "sword", 1, minerefinehud.progress.ProgressPlanner.State.FINISHED,
+                        java.util.OptionalLong.of(1_000_000_000_000L), java.util.OptionalLong.of(1_501_234_567_890L),
+                        "Rosewood", 1, 1));
+        List<HudModel.Line> lines = HudModel.progressPanel(views, new HudModel.ProgressLines(true, true, true));
+        eq("trillion bar title", "Rosewood Pickaxe I  1.294t/1.670t", lines.get(0).text());
+        eq("trillion still needed", "375.12b still needed", lines.get(2).text());
+        eq("trillion finished", "Rosewood Sword I  finished  1.501t", lines.get(3).text());
     }
 
     private static void inlineIsTheClassicLook() {

@@ -30,6 +30,37 @@ public final class Formatting {
     }
 
     /**
+     * The resource bars' figures: trillions to the full billion (1.294t, 1.500t) and billions to
+     * two decimals (553.40b), zeroes kept so every bar reads alike. Millions and less as
+     * {@link #blocks}. Quadrillions stay in t (2,500.000t) so the billions are still there.
+     *
+     * @param roundUp true for a cost or an amount still needed, false for a balance: a balance
+     *                rounded down and a cost rounded up never look equal while the bar is
+     *                unfinished, and a balance never claims a unit it has not reached
+     */
+    public static String barAmount(long value, boolean roundUp) {
+        boolean billionsOrMore = roundUp ? value >= BILLION - BILLION / 200_000L : value >= BILLION;
+        if (!billionsOrMore) {
+            if (!roundUp && value >= BILLION - BILLION / 200_000L) {
+                // blocks() would round this up to "1b"; a balance stays at 999.99m until it is one
+                return trim(Math.floor(value / 10_000.0) / 100.0) + "m";
+            }
+            return blocks(value);
+        }
+        // Written in t only once the b figure would read 1000.00b, so 999.01b is not rounded to 1.000t
+        long hundredths = divide(value, BILLION / 100L, roundUp);
+        if (hundredths >= 100_000L) {
+            long billions = divide(value, BILLION, roundUp);
+            return String.format(Locale.ROOT, "%,d.%03dt", billions / 1_000L, billions % 1_000L);
+        }
+        return String.format(Locale.ROOT, "%d.%02db", hundredths / 100L, hundredths % 100L);
+    }
+
+    private static long divide(long value, long unit, boolean roundUp) {
+        return value / unit + (roundUp && value % unit != 0L ? 1L : 0L);
+    }
+
+    /**
      * Blocks converted to credits.
      *
      * @param blocksPerCreditMillions the site's "block rate" field, in millions of blocks per

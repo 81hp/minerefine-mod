@@ -179,7 +179,7 @@ public final class ProgressTests {
         var tracking = plan(ProgressSlot.SHOVEL, List.of(new GearRef("Debris", "shovel", 3)),
                 Map.of("Debris|shovel|4", 4_390_000_000L), 3_100_000_000L);
         List<HudModel.Line> lines = HudModel.progressPanel(Optional.of(tracking));
-        eq("piece then have/needed", "Debris Shovel IV  3.1b/4.39b", lines.get(0).text());
+        eq("piece then have/needed", "Debris Shovel IV  3.10b/4.39b", lines.get(0).text());
         eq("bar underneath", HudModel.Style.BAR, lines.get(1).style());
 
         var done = plan(ProgressSlot.SHOVEL, List.of(new GearRef("Debris", "shovel", 3)),
@@ -967,7 +967,7 @@ public final class ProgressTests {
                 Map.of(), -1L).withQuantity(12);
         eq("no price stays no price", State.PRICE_UNKNOWN, unknown.state());
 
-        eq("panel shows the count", "12x Debris Chestplate IV  5b/12b",
+        eq("panel shows the count", "12x Debris Chestplate IV  5.00b/12.00b",
                 HudModel.progressPanel(List.of(twelve), HudModel.ProgressLines.all()).get(0).text());
     }
 
@@ -1553,7 +1553,7 @@ public final class ProgressTests {
                 Map.of("Debris|chestplate|2", 2_000_000_000L), 1_000_000_000L).withQuantity(12);
         List<HudModel.Line> lines = HudModel.progressPanel(List.of(sword, chest), HudModel.ProgressLines.all());
         eq("two rows and two bars", 4, lines.size());
-        eq("in configured order", "Debris Sword II  1b/4b", lines.get(0).text());
+        eq("in configured order", "Debris Sword II  1.00b/4.00b", lines.get(0).text());
         eq("second bar", HudModel.Style.BAR, lines.get(3).style());
 
         eq("bars only", 2, HudModel.progressPanel(List.of(sword, chest),

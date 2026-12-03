@@ -42,7 +42,7 @@ public final class HudModel {
         TOTAL,
         /** A boss or event and its state: "Nekronos: due now". */
         STATUS,
-        /** The title over a progress bar, "Debris Shovel IV  3.1b/4.39b". */
+        /** The title over a progress bar, "Debris Shovel IV  3.10b/4.39b". */
         PROGRESS,
         BAR,
         /** A small heading inside a panel, "RATES", with a rule running to the edge. */
@@ -182,9 +182,9 @@ public final class HudModel {
     }
 
     /**
-     * @param text   the "Debris Shovel IV  3.1b/4.39b" row
+     * @param text   the "Debris Shovel IV  3.10b/4.39b" row
      * @param bar    the bar under it
-     * @param needed "0.18b still needed" under the bar
+     * @param needed "180m still needed" under the bar
      */
     public record ProgressLines(boolean text, boolean bar, boolean needed) {
 
@@ -353,7 +353,7 @@ public final class HudModel {
     /**
      * One upgrade and how close the player is to affording it:
      *
-     *   Debris Shovel IV  3.1b/4.39b
+     *   Debris Shovel IV  3.10b/4.39b
      *   [=========-----]
      *
      * and once affordable:
@@ -394,22 +394,22 @@ public final class HudModel {
         String icon = v.slot().gear();
         switch (v.state()) {
             case TRACKING -> {
-                String have = v.have().isPresent() ? Formatting.blocks(v.have().getAsLong()) : "?";
+                String have = v.have().isPresent() ? Formatting.barAmount(v.have().getAsLong(), false) : "?";
                 long cost = v.cost().getAsLong();
                 if (show.text()) {
-                    lines.add(Line.progressTitle(piece, have + "/" + Formatting.blocks(cost),
+                    lines.add(Line.progressTitle(piece, have + "/" + Formatting.barAmount(cost, true),
                             Style.VALUE, v.fraction(), icon));
                 }
                 if (show.bar()) {
                     lines.add(Line.bar(v.fraction()));
                 }
                 if (show.needed() && v.have().isPresent() && cost > v.have().getAsLong()) {
-                    lines.add(Line.of(Formatting.blocks(cost - v.have().getAsLong()) + " still needed", Style.DIM));
+                    lines.add(Line.of(Formatting.barAmount(cost - v.have().getAsLong(), true) + " still needed", Style.DIM));
                 }
             }
             case FINISHED -> {
                 if (show.text()) {
-                    lines.add(Line.progressTitle(piece, "finished  " + Formatting.blocks(v.have().getAsLong()),
+                    lines.add(Line.progressTitle(piece, "finished  " + Formatting.barAmount(v.have().getAsLong(), false),
                             Style.GOOD, 1.0, icon));
                 }
                 if (show.bar()) {

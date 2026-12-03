@@ -326,7 +326,7 @@ public final class ModConfig {
     public String barColors = HudStyle.defaults().barColor().name();
     public String spacing = HudStyle.defaults().spacing().name();
     public boolean textShadow = HudStyle.defaults().shadow();
-    /** "0.18b still needed" under each progress bar. */
+    /** "180m still needed" under each progress bar. */
     public boolean showNeeded = false;
     /** Every panel's size is multiplied by this, so the whole HUD grows or shrinks at once. */
     public double hudScale = 1.0;

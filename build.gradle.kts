@@ -50,6 +50,8 @@ tasks.processResources {
         "version" to modVersion,
         "minecraft_range" to prop("minecraft_range"),
         "java_version" to javaVersion.toString(),
+        // The Minecraft version in the jar's name, for the updater to fetch the same jar again.
+        "build_minecraft" to mcVersion,
     )
     inputs.properties(expansions)
     filesMatching("fabric.mod.json") { expand(expansions) }
@@ -71,7 +73,7 @@ java {
 // The logic tests are plain main() classes with no Minecraft in them (tools/run-core-tests.sh runs
 // them without Gradle). `check` runs them too, so a build never ships with a failing one.
 tasks.test { enabled = false }
-val logicTests = listOf("CoreTests", "ShopTests", "LayoutTests", "ProgressTests", "ExtrasTests", "TimerTests").map { name ->
+val logicTests = listOf("CoreTests", "ShopTests", "LayoutTests", "ProgressTests", "ExtrasTests", "TimerTests", "UpdateTests").map { name ->
     tasks.register<JavaExec>("run$name") {
         group = "verification"
         classpath = sourceSets.test.get().runtimeClasspath

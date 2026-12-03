@@ -649,6 +649,12 @@ public final class ModConfig {
      */
     public boolean onlyOnMineRefine = true;
 
+    /**
+     * Update from GitHub at launch, before the game window opens (see AutoUpdater, which reads
+     * this straight from config.json before the config is loaded).
+     */
+    public boolean autoUpdate = true;
+
     public HudLayout.Placement minePlacement() {
         return new HudLayout.Placement(
                 Anchor.parse(hudAnchor).orElse(DEFAULT_MINE_PLACEMENT.anchor()), hudX, hudY);

@@ -238,6 +238,7 @@ public final class MinerefineHudClient implements ClientModInitializer {
                     }
                 });
         extras.register();
+        new ChangelogClient(dir, () -> minerefinehud.hud.Theme.parseOr(config.menuAccent, 0xFFFFD24A)).register();
         turretLevels = new TurretLevelsClient(config, () -> config.save(configFile), reforger::seenMineRefine);
         turretLevels.register();
         salvageGuard = new SalvageGuardClient(config);

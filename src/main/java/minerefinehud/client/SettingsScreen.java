@@ -362,7 +362,16 @@ public final class SettingsScreen extends Screen {
                     onChange.run();
                     openPositions.run();
                 })
-                .bounds(x(0), y(4), COLUMN_WIDTH * 2 + 10, 20).build());
+                .bounds(x(0), y(4), COLUMN_WIDTH, 20).build());
+        String running = net.fabricmc.loader.api.FabricLoader.getInstance()
+                .getModContainer(MinerefineHudClient.MOD_ID)
+                .map(m -> m.getMetadata().getVersion().getFriendlyString()).orElse("?");
+        toggleAt(x(1), y(4), "Auto-update", () -> config.autoUpdate, v -> config.autoUpdate = v)
+                .setTooltip(Tooltip.create(Component.literal("When Minecraft starts, checks GitHub for a newer "
+                        + "MineRefine HUD. If there is one, the game closes, the mod is updated and the game starts "
+                        + "again by itself. On launchers where it cannot start again (Lunar), the game is not closed: "
+                        + "the update is put in when you quit, for your next launch. "
+                        + "No internet: the game starts as normal. You have " + running + ".")));
         addRenderableWidget(Button.builder(Component.literal("Change how the HUD looks..."), b -> openTab(Tab.STYLE))
                 .bounds(x(0), y(5), COLUMN_WIDTH * 2 + 10, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Turret size calculator..."), b -> {

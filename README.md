@@ -33,6 +33,12 @@ Everything is movable, resizable and configurable in game.
 
 ## Build and install
 
+From 1.9.0 the mod keeps itself up to date: when Minecraft starts it checks GitHub for a newer
+release, and if there is one the game closes, the jar is swapped and the game starts again by
+itself. On Lunar Client, which cannot be restarted that way, the game is not closed: the new jar
+goes in when you quit, for your next launch. Either way a "What's new" window shows the release
+notes the first time the new version runs. Switch it off with Settings, General, Auto-update.
+
 ```bash
 ./gradlew buildAll
 ```
@@ -114,7 +120,7 @@ or the GUI scale changes. A panel is clamped so it can never be lost off screen.
 
 | Tab | What is there |
 |-----|---------------|
-| General | Overlay, mine and boss panels on or off, costs in credits, block rate, only on MineRefine, the salvage guard and its size, the turret calculator |
+| General | Overlay, mine and boss panels on or off, costs in credits, block rate, only on MineRefine, the salvage guard and its size, the turret calculator, auto-update |
 | Style | How the panels look, with the panels drawn beside it as you change things: five presets (Fork, Tooltip, Ledger, Minimal, Icons), panel background (none, shade, tooltip, framed) and opacity, the whole HUD's size, titles (plain, underlined, band), numbers after the label or lined up in columns, gear names or item icons, boss status as coloured text, dots or chips, progress bar (thin, thick, segments, none), where the percentage goes, one bar colour or red to green, spacing, text shadow, credits column, amount still needed, and quick accent and frame colours |
 | Mine | Which rows show: sword, tool, armour (or its four pieces), charm, mine total, item in hand; price changes in chat (off by default) |
 | Bosses | Only this dimension, rows for alive and still-learning bosses, how many, the reminder, its timing, sound and volume, the Reforger timer, and Reset learned bosses (forgets every boss and timer, then reads /bossindex once to learn them again) |

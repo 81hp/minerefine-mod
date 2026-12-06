@@ -177,7 +177,9 @@ jobs:
             --notes-file notes.md
 
       - name: Announce on Discord
-        if: steps.version.outputs.new == 'true'
+        # "[no discord]" in the pushed commit's message holds the post back, to try a release
+        # first; announce.yml posts it by hand afterwards.
+        if: steps.version.outputs.new == 'true' && !contains(github.event.head_commit.message, '[no discord]')
         continue-on-error: true   # the release is out already; a Discord hiccup must not mark it failed
         env:
           GH_TOKEN: ${{ github.token }}

@@ -121,7 +121,8 @@ public final class HudRenderer {
             Map.entry("total", Items.GOLD_INGOT),
             // Named outright by the extra panels.
             Map.entry("item:chest", Items.CHEST),
-            Map.entry("item:nether_star", Items.NETHER_STAR));
+            Map.entry("item:nether_star", Items.NETHER_STAR),
+            Map.entry("item:oak_log", Items.OAK_LOG));
 
     private static final Map<String, ItemStack> STACKS = new HashMap<>();
 

@@ -152,6 +152,7 @@ public final class MinerefineHudClient implements ClientModInitializer {
     private BossIndexPoller bossIndex;
     private ExtrasClient extras;
     private TurretLevelsClient turretLevels;
+    private ChristmasClient christmas;
     private SalvageGuardClient salvageGuard;
 
     /** Mine named by the shop most recently opened. A fallback when nothing else names one. */
@@ -243,6 +244,8 @@ public final class MinerefineHudClient implements ClientModInitializer {
         TungClient.register();
         turretLevels = new TurretLevelsClient(config, () -> config.save(configFile), reforger::seenMineRefine);
         turretLevels.register();
+        christmas = new ChristmasClient(config);
+        christmas.register();
         salvageGuard = new SalvageGuardClient(config);
         salvageGuard.register();
 
@@ -328,7 +331,7 @@ public final class MinerefineHudClient implements ClientModInitializer {
         }
         Compat.setScreen(client, new SettingsScreen(null, config, this::settingsChanged,
                 () -> openPositionScreen(client), this::previews, this::bossNames, extras,
-                this::resetBosses, this::resetSphinxMines));
+                this::resetBosses, this::resetSphinxMines, christmas::resetRates));
     }
 
     /**
@@ -513,6 +516,12 @@ public final class MinerefineHudClient implements ClientModInitializer {
                     config.turretLevelsLook.scale, 1.0, HudRenderer.Look.of(config, config.turretLevelsLook)),
                     config::setTurretLevelsPlacement, config.turretLevelsLook));
         }
+        if (config.christmasEnabled) {
+            movables.add(new Movable(new HudPositionScreen.Panel("Christmas", christmas.preview(),
+                    config.christmasPlacement(), ModConfig.DEFAULT_CHRISTMAS_PLACEMENT,
+                    config.christmasLook.scale, 1.0, HudRenderer.Look.of(config, config.christmasLook)),
+                    config::setChristmasPlacement, config.christmasLook));
+        }
         movables.add(new Movable(new HudPositionScreen.Panel("Bosses", bossPreview,
                 config.bossPlacement(), ModConfig.DEFAULT_BOSS_PLACEMENT, config.bossLook.scale, 1.0, HudRenderer.Look.of(config, config.bossLook)),
                 config::setBossPlacement, config.bossLook));
@@ -600,6 +609,7 @@ public final class MinerefineHudClient implements ClientModInitializer {
             reforger.onJoin();
             bossIndex.onJoin();
             extras.onJoin();
+            christmas.onJoin();
             salvageGuard.onJoin();
             // Cheap, and lets a replaced progression.json in the config folder apply on rejoin.
             catalogSource.load();
@@ -890,6 +900,7 @@ public final class MinerefineHudClient implements ClientModInitializer {
         drawPanel(context, client, extras.outpostPanel(now), config.outpostPlacement(), config.outpostLook, style, theme);
         drawPanel(context, client, turretLevels.panel(),
                 config.turretLevelsPlacement(), config.turretLevelsLook, style, theme);
+        drawPanel(context, client, christmas.panel(), config.christmasPlacement(), config.christmasLook, style, theme);
         drawPanel(context, client, HudModel.bossPanel(bosses, options, reforger.reforgerRows(now)),
                 config.bossPlacement(), config.bossLook, style, theme);
 
@@ -1771,6 +1782,7 @@ public final class MinerefineHudClient implements ClientModInitializer {
                 : " (set to work on every server)"));
 
         List<String> sidebar = SidebarReader.sidebarLines(client);
+        out.addAll(christmas.debugLines());
         out.add(" sidebar: " + (sidebar.isEmpty() ? "empty or unreadable" : sidebar.size() + " lines"));
         for (String line : sidebar) {
             out.add("   | " + line);

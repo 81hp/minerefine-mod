@@ -46,7 +46,7 @@ public final class SettingsScreen extends Screen {
 
     private enum Tab {
         GENERAL("General"), STYLE("Style"), COLOURS("Colours"), PANELS("Panels"), MINE("Mine"),
-        BOSSES("Bosses"), PROGRESS("Progress"), EXTRAS("Extras"), TIMERS("Timers");
+        BOSSES("Bosses"), PROGRESS("Progress"), CHRISTMAS("Christmas"), EXTRAS("Extras"), TIMERS("Timers");
 
         final String label;
 
@@ -115,6 +115,7 @@ public final class SettingsScreen extends Screen {
     private boolean bossesReset;
     /** Forgets what was learned for one Sphinx Valley mine, or every one when empty. */
     private final java.util.function.Consumer<Optional<String>> resetSphinx;
+    private final Runnable resetChristmasRates;
     /** Which Sphinx Valley mine the reset is for: 0 for all of them, else its place in the list + 1. */
     private int sphinxPick;
     /** "Reset config" was clicked once: the next click asks for it. */
@@ -175,7 +176,8 @@ public final class SettingsScreen extends Screen {
     public SettingsScreen(Screen parent, ModConfig config, Runnable onChange, Runnable openPositions,
                           Supplier<Previews> previews,
                           Supplier<List<String>> bossNames, ExtrasClient extras, Runnable resetBosses,
-                          java.util.function.Consumer<Optional<String>> resetSphinx) {
+                          java.util.function.Consumer<Optional<String>> resetSphinx,
+                          Runnable resetChristmasRates) {
         super(Component.literal("MineRefine HUD settings"));
         this.parent = parent;
         this.config = config;
@@ -186,6 +188,7 @@ public final class SettingsScreen extends Screen {
         this.extras = extras;
         this.resetBosses = resetBosses;
         this.resetSphinx = resetSphinx;
+        this.resetChristmasRates = resetChristmasRates;
     }
 
     /** The menu's accent colour, from the setting. */
@@ -294,6 +297,7 @@ public final class SettingsScreen extends Screen {
             case MINE -> mine();
             case BOSSES -> bosses();
             case PROGRESS -> progress();
+            case CHRISTMAS -> christmas();
             case EXTRAS -> extras();
             case TIMERS -> timers();
         }
@@ -685,6 +689,37 @@ public final class SettingsScreen extends Screen {
                 () -> config.showTurretLevels, v -> config.showTurretLevels = v);
         levels.setTooltip(Tooltip.create(Component.literal(
                 "The last 5 turret level-ups from chat, like jade 117->118.")));
+    }
+
+    /** The Christmas event: logs and stars per hour while chopping. */
+    private void christmas() {
+        Button panel = toggleAt(x(0), y(0), "Christmas panel", () -> config.christmasEnabled,
+                v -> config.christmasEnabled = v);
+        panel.setTooltip(Tooltip.create(Component.literal("A panel with your logs and stars per hour, shown "
+                + "while the sidebar says CHRISTMAS. Read from how the sidebar's numbers go up; spending them "
+                + "never lowers the rates.")));
+        addRenderableWidget(Button.builder(Component.literal("Move Christmas panel..."), b -> {
+                    onChange.run();
+                    openPositions.run();
+                })
+                .bounds(x(1), y(0), COLUMN_WIDTH, 20).build());
+
+        Button logs = toggleAt(x(0), y(1), "Logs/h", () -> config.xmasLogRate, v -> config.xmasLogRate = v);
+        logs.setTooltip(Tooltip.create(Component.literal("Oak, Birch, Acacia and Dark Oak logs per hour, all "
+                + "counted together, and how many this session.")));
+        Button window = cycle(1, 1, "Rates over", () -> config.xmasRateMinutes, v -> config.xmasRateMinutes = v,
+                new int[] { 5, 10, 15, 30, 60 }, v -> v + " min");
+        window.setTooltip(Tooltip.create(Component.literal("The rates are what you got in the last this many "
+                + "minutes in the Christmas area. Shows \"…\" for the first minute.")));
+
+        Button stars = toggleAt(x(0), y(2), "Stars/h", () -> config.xmasStarRate, v -> config.xmasStarRate = v);
+        stars.setTooltip(Tooltip.create(Component.literal("Stars per hour, and how many this session.")));
+        Button reset = addRenderableWidget(Button.builder(Component.literal("Reset rates"), b -> {
+                    resetChristmasRates.run();
+                    onChange.run();
+                })
+                .bounds(x(1), y(2), COLUMN_WIDTH, 20).build());
+        reset.setTooltip(Tooltip.create(Component.literal("Starts Logs/h, Stars/h and the session totals over.")));
     }
 
     /** The two countdown panels, Beacon Mine and the outposts. By Arreba. */
@@ -1255,7 +1290,8 @@ public final class SettingsScreen extends Screen {
                 new PanelEntry("Rare drops", config.dropsLook, 1.0, Previews::drops),
                 new PanelEntry("Beacon Mine", config.beaconLook, 1.0, Previews::beacon),
                 new PanelEntry("Outposts", config.outpostLook, 1.0, Previews::outposts),
-                new PanelEntry("Turret levels", config.turretLevelsLook, 1.0, p -> TurretLevelsClient.sample()));
+                new PanelEntry("Turret levels", config.turretLevelsLook, 1.0, p -> TurretLevelsClient.sample()),
+                new PanelEntry("Christmas", config.christmasLook, 1.0, p -> ChristmasClient.sample()));
     }
 
     /** Each panel's own background and size, with that panel drawn as it will look. */

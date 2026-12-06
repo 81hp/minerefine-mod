@@ -363,7 +363,7 @@ public final class ModConfig {
     /** Every panel's look, for settings that change them all at once. */
     public java.util.List<Look> allLooks() {
         return java.util.List.of(mineLook, bossLook, progressLook, alertLook,
-                miningLook, statsLook, dropsLook, beaconLook, outpostLook, turretLevelsLook);
+                miningLook, statsLook, dropsLook, beaconLook, outpostLook, turretLevelsLook, christmasLook);
     }
 
     /** Size a panel is drawn at: its own size times the whole HUD's. */
@@ -536,6 +536,42 @@ public final class ModConfig {
         turretLevelsAnchor = p.anchor().name();
         turretLevelsX = p.offsetX();
         turretLevelsY = p.offsetY();
+    }
+
+    // ------------------------------------------------------------- Christmas
+
+    /** The Christmas panel, shown only while the sidebar is the Christmas one. */
+    public boolean christmasEnabled = false;
+    /** A Logs/h row: every log kind together. */
+    public boolean xmasLogRate = true;
+    /** A Stars/h row. */
+    public boolean xmasStarRate = true;
+    /** 5, 10, 15, 30 or 60: the rates are what came in over the last this many minutes in the area. */
+    public int xmasRateMinutes = 10;
+
+    /** Above the rare drops' spot, clear of the panels already in the corners. */
+    public static final HudLayout.Placement DEFAULT_CHRISTMAS_PLACEMENT =
+            new HudLayout.Placement(Anchor.BOTTOM_LEFT, 4, -110);
+    public String christmasAnchor = DEFAULT_CHRISTMAS_PLACEMENT.anchor().name();
+    public int christmasX = DEFAULT_CHRISTMAS_PLACEMENT.offsetX();
+    public int christmasY = DEFAULT_CHRISTMAS_PLACEMENT.offsetY();
+    public Look christmasLook = new Look();
+    /**
+     * False in configs from before the Christmas panel: it then starts with the Mine panel's
+     * background and opacity, so it matches the player's other panels instead of the plain default.
+     */
+    public boolean christmasLookSet = false;
+
+    public HudLayout.Placement christmasPlacement() {
+        return new HudLayout.Placement(
+                Anchor.parse(christmasAnchor).orElse(DEFAULT_CHRISTMAS_PLACEMENT.anchor()),
+                christmasX, christmasY);
+    }
+
+    public void setChristmasPlacement(HudLayout.Placement p) {
+        christmasAnchor = p.anchor().name();
+        christmasX = p.offsetX();
+        christmasY = p.offsetY();
     }
 
     public String miningAnchor = DEFAULT_MINING_PLACEMENT.anchor().name();
@@ -830,6 +866,16 @@ public final class ModConfig {
         beaconWarnSeconds = Math.max(0, Math.min(60, beaconWarnSeconds));
         outpostLook = fix(outpostLook, 1.0);
         turretLevelsLook = fix(turretLevelsLook, 1.0);
+        christmasLook = fix(christmasLook, 1.0);
+        if (!christmasLookSet) {
+            christmasLook.setBackground(mineLook.backgroundStyle());
+            christmasLook.opacity = mineLook.opacity;
+            christmasLookSet = true;
+        }
+        if (xmasRateMinutes != 5 && xmasRateMinutes != 10 && xmasRateMinutes != 15
+                && xmasRateMinutes != 30 && xmasRateMinutes != 60) {
+            xmasRateMinutes = 10;
+        }
         if (turretLevels == null) {
             turretLevels = new java.util.ArrayList<>();
         }

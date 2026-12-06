@@ -153,13 +153,16 @@ public class MinerefineClientGameTest implements FabricClientGameTest {
                 context.waitTick();
                 context.takeScreenshot("minerefine-hud-settings-panels");
                 // Panels picked one at a time, item icons in their titles.
-                for (String panel : List.of("Stats", "Rare drops", "Outposts")) {
+                for (String panel : List.of("Stats", "Rare drops", "Outposts", "Christmas")) {
                     check(context.computeOnClient(client -> Compat.screen(client) instanceof SettingsScreen s
                             && s.selectPanel(panel)), "could not show the " + panel + " panel");
                     context.waitTick();
                     context.takeScreenshot("minerefine-hud-panel-" + panel.toLowerCase(java.util.Locale.ROOT)
                             .replace(' ', '-'));
                 }
+                context.clickScreenButton("Christmas");
+                context.waitTick();
+                context.takeScreenshot("minerefine-hud-settings-christmas");
                 context.clickScreenButton("General");
                 context.waitTick();
 

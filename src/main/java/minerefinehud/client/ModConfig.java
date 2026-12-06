@@ -561,6 +561,11 @@ public final class ModConfig {
      * background and opacity, so it matches the player's other panels instead of the plain default.
      */
     public boolean christmasLookSet = false;
+    /**
+     * False in configs from 1.9.1 and before, where chopping the Christmas area's logs taught their
+     * icons as a mine's (birch logs as "harmonizer gem-ulet"); those are forgotten once.
+     */
+    public boolean christmasLogsForgotten = false;
 
     public HudLayout.Placement christmasPlacement() {
         return new HudLayout.Placement(
@@ -872,6 +877,13 @@ public final class ModConfig {
             christmasLook.opacity = mineLook.opacity;
             christmasLookSet = true;
         }
+        if (!christmasLogsForgotten) {
+            // Only a single mine filed on them, from chopping there; one that really has them is
+            // learned again by mining it. Dark oak and the stripped logs are left: real mines share them.
+            java.util.Set<String> logs = java.util.Set.of("block/oak_log", "block/birch_log", "block/acacia_log");
+            minedBlocks.keySet().removeIf(logs::contains);
+            christmasLogsForgotten = true;
+        }
         if (xmasRateMinutes != 5 && xmasRateMinutes != 10 && xmasRateMinutes != 15
                 && xmasRateMinutes != 30 && xmasRateMinutes != 60) {
             xmasRateMinutes = 10;
@@ -912,7 +924,10 @@ public final class ModConfig {
         } catch (Exception ignored) {
             // Fall through to defaults rather than refusing to start.
         }
-        return new ModConfig();
+        ModConfig fresh = new ModConfig();
+        // Nothing learned yet, so nothing to forget: the clean-up is for configs from 1.9.1 and before.
+        fresh.christmasLogsForgotten = true;
+        return fresh;
     }
 
     public void save(Path file) {

@@ -1218,7 +1218,18 @@ public final class MinerefineHudClient implements ClientModInitializer {
                 recentActionBars.removeFirst();
             }
         }
+        // Chopping logs in the Christmas area is not mining a mine: its log icons were filed under
+        // whatever item came in at the time ("harmonizer gem-ulet") and showed on the Mining panel.
         if (!ServerCheck.active(config)) {
+            return;
+        }
+        if (christmas != null && christmas.inArea()) {
+            // And the mine last mined is not where the player is now, so it is not kept on the panel.
+            lastMinedMine = Optional.empty();
+            lastPickup = Optional.empty();
+            lastActionBarReading = Optional.empty();
+            lastActionBarCurrency = Optional.empty();
+            lastMineCheck = 0L;
             return;
         }
 
@@ -1500,7 +1511,8 @@ public final class MinerefineHudClient implements ClientModInitializer {
         // Still observed above, so the inventory baseline stays current, but a gain while not
         // mining (compressing, a backpack, a sale) says nothing about where the player is.
         if (gained.isEmpty() || !ResourcePickups.namesTheMine(now, lastActionBarAt, SAME_BLOCK_MS)
-                || ResourcePickups.fromMenu(now, lastContainerAt)) {
+                || ResourcePickups.fromMenu(now, lastContainerAt)
+                || (christmas != null && christmas.inArea())) {
             return;
         }
         String resource = gained.get();

@@ -55,7 +55,9 @@ final class ChristmasClient {
 
     private void tick(Minecraft client) {
         long now = System.currentTimeMillis();
-        if (!config.christmasEnabled || client == null || client.player == null || !ServerCheck.active(config)) {
+        // Read with the panel off too: mining detection must know the player is chopping logs here,
+        // not mining a mine (birch logs were learned as "harmonizer gem-ulet").
+        if (client == null || client.player == null || !ServerCheck.active(config)) {
             leave();
             rates.tick(now, false);
             return;
@@ -86,6 +88,11 @@ final class ChristmasClient {
         }
         inChristmas = false;
         lastSeenAt = 0L;
+    }
+
+    /** Whether the player is in the Christmas area now, whether or not the panel is on. */
+    boolean inArea() {
+        return inChristmas;
     }
 
     /** Lines for the live HUD: empty outside the Christmas area or with the panel off. */
@@ -126,7 +133,7 @@ final class ChristmasClient {
     List<String> debugLines() {
         List<String> out = new ArrayList<>();
         long window = config.xmasRateMinutes * 60_000L;
-        out.add(" christmas: " + (!config.christmasEnabled ? "panel off" : inChristmas ? "in the area" : "not in the area")
+        out.add(" christmas: " + (inChristmas ? "in the area" : "not in the area") + (config.christmasEnabled ? "" : " (panel off)")
                 + ", " + (rates.activeMs() / 1000L) + "s measured, logs " + Math.round(rates.perHour(LOGS, window))
                 + "/h (+" + Math.round(rates.session(LOGS)) + "), stars "
                 + String.format(java.util.Locale.ROOT, "%.1f", rates.perHour(STARS, window))

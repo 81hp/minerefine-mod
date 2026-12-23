@@ -21,7 +21,8 @@ What it does:
    by Arreba.
 8. **EXP per hour.** A row in the Mining panel, under the session, with the EXP per hour and what
    you earned this session, read from the `+EXP` on the mining action bar and averaged over the
-   same number of blocks as Mining per hour. Optional, by Arreba.
+   same number of blocks as Mining per hour. Optional, by Arreba. **Tokens per hour** is a row like
+   it, read from the `+Tokens` on the same action bar.
 9. **Salvage guard.** In the salvage menu, a turret bigger than a size you set (1000 unless
    changed) takes two clicks to move, with a warning sound and a chat line on the first.
 10. **Only on MineRefine.** On any other server the panels, sounds and learning stay off, unless

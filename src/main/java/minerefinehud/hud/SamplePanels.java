@@ -72,7 +72,7 @@ public final class SamplePanels {
                 4_510_000_000.0, 3L * 3_600_000L + 25L * 60_000L,
                 List.of(new ExtrasHud.Eta("Total left", (2L * 60L + 13L) * 60_000L),
                         new ExtrasHud.Eta("Pickaxe IV", 41L * 60_000L))),
-                new ExtrasHud.Xp(1_200_000.0, 4_100_000.0));
+                new ExtrasHud.Xp(1_200_000.0, 4_100_000.0), new ExtrasHud.Tokens(270.5, 924.3));
     }
 
     /** Two minutes forty to the next Beacon Mine reset. */

@@ -478,6 +478,8 @@ public final class ModConfig {
 
     /** An EXP per hour row in the Mining panel, from the EXP on the mining action bar. */
     public boolean showXp = false;
+    /** A tokens per hour row in the Mining panel, from the tokens on the action bar. */
+    public boolean showTokens = false;
 
     /** When each outpost opens, read from /outpost. */
     public boolean showOutposts = false;

@@ -78,10 +78,20 @@ public final class ExtrasHud {
 
     /** The mining panel with a row of EXP per hour under the session, when {@code xp} is given. */
     public static List<Line> miningPanel(Mining m, Xp xp) {
+        return miningPanel(m, xp, null);
+    }
+
+    /** And a row of tokens per hour under that, when {@code tokens} is given. */
+    public static List<Line> miningPanel(Mining m, Xp xp, Tokens tokens) {
         List<Line> lines = new ArrayList<>();
         lines.add(Line.header("Mining", "pickaxe"));
         if (m == null || m.mine() == null || m.mine().isBlank()) {
-            lines.add(Line.of("start mining to measure", Style.DIM));
+            // Tokens come on lines without a balance too, so they can be there before the mine is.
+            if (tokens != null && tokens.session() > 0.0) {
+                lines.add(tokensRow(tokens));
+            } else {
+                lines.add(Line.of("start mining to measure", Style.DIM));
+            }
             return lines;
         }
         String balance = m.balance().isPresent() ? Formatting.blocks(m.balance().getAsLong()) : "";
@@ -95,6 +105,9 @@ public final class ExtrasHud {
             String xpRate = Double.isNaN(xp.perHour()) ? "…/h"
                     : compact(Math.max(0.0, xp.perHour())) + "/h";
             lines.add(figures(HudModel.Kind.ROW, "EXP", "", "+" + compact(xp.session()), xpRate));
+        }
+        if (tokens != null && tokens.session() > 0.0) {
+            lines.add(tokensRow(tokens));
         }
         if (!m.etas().isEmpty()) {
             lines.add(Line.section("AT THIS RATE"));
@@ -111,6 +124,22 @@ public final class ExtrasHud {
      * @param session EXP since joining
      */
     public record Xp(double perHour, double session) {}
+
+    /**
+     * @param perHour tokens per hour, NaN while too little is measured
+     * @param session tokens since the game started or the last reset
+     */
+    public record Tokens(double perHour, double session) {}
+
+    private static Line tokensRow(Tokens t) {
+        String rate = Double.isNaN(t.perHour()) ? "…/h" : few(Math.max(0.0, t.perHour())) + "/h";
+        return figures(HudModel.Kind.ROW, "Tokens", "", "+" + few(t.session()), rate);
+    }
+
+    /** {@link #compact}, but small amounts to two decimals: a block brings about 0.01 tokens. */
+    private static String few(double v) {
+        return v < 10.0 ? String.format(Locale.ROOT, "%.2f", v) : compact(v);
+    }
 
     /**
      * Every progress bar paid in {@code currency} that is still short, with how long the rest takes

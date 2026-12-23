@@ -61,6 +61,8 @@ public final class SettingsScreen extends Screen {
                            List<HudModel.Line> beacon, List<HudModel.Line> outposts) {}
 
     private static final int COLUMN_WIDTH = 150;
+    /** The "EXP/h" button, which shares its place with the wider "Tokens/h". */
+    private static final int XP_WIDTH = 66;
     private static final int ROW_HEIGHT = 22;
     private static final int TOP = 56;
 
@@ -552,15 +554,21 @@ public final class SettingsScreen extends Screen {
         cycle(1, 0, "Rate from", () -> config.mineRateBlocks, v -> config.mineRateBlocks = v,
                 new int[] { 1, 3, 5, 10, 20, 50 }, v -> v == 1 ? "last block" : "last " + v + " blocks");
 
-        Button xp = toggleAt(x(0), y(1), "EXP per hour",
+        // Two narrow buttons in one place: every row of this tab is taken.
+        Button xp = toggleAt(x(0), y(1), XP_WIDTH, "EXP/h",
                 () -> config.showXp, v -> config.showXp = v);
         xp.setTooltip(Tooltip.create(Component.literal("Adds a row with the EXP you get per hour while mining, "
                 + "and what you earned this session, to the Mining panel. Read from the +EXP on the action bar "
                 + "and measured over time (\"Rate over\", or the last minute when that is off).")));
+        Button tokens = toggleAt(x(0) + XP_WIDTH + 4, y(1), COLUMN_WIDTH - XP_WIDTH - 4, "Tokens/h",
+                () -> config.showTokens, v -> config.showTokens = v);
+        tokens.setTooltip(Tooltip.create(Component.literal("Adds a row with the tokens you get per hour while "
+                + "mining, and what you earned this session, to the Mining panel. Read from the +Tokens on the "
+                + "action bar and measured over time (\"Rate over\", or the last minute when that is off).")));
         Button window = cycle(1, 1, "Rate over", () -> config.mineRateSeconds, v -> config.mineRateSeconds = v,
                 new int[] { 0, 30, 60, 120, 300, 600 },
                 v -> v == 0 ? "off" : v < 60 ? v + " sec" : v / 60 + " min");
-        window.setTooltip(Tooltip.create(Component.literal("Mats and EXP per hour from what you got in the "
+        window.setTooltip(Tooltip.create(Component.literal("Mats, EXP and tokens per hour from what you got in the "
                 + "last 30 seconds, 1, 2, 5 or 10 minutes, over that time, so one lucky Fortune roll does not "
                 + "swing it. A few seconds after you stop mining it holds, so you can read it. Off uses \"Rate from\".")));
 

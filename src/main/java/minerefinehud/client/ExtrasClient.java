@@ -40,6 +40,7 @@ final class ExtrasClient {
 
     private final MiningRate miningRate = new MiningRate();
     private final minerefinehud.mine.XpRate xpRate = new minerefinehud.mine.XpRate();
+    private final minerefinehud.mine.XpRate tokenRate = new minerefinehud.mine.XpRate();
     private final RareDrops.Counter drops;
     private final StatsPoller statsPoller;
 
@@ -111,6 +112,11 @@ final class ExtrasClient {
     /** A mining line from the action bar, with the EXP it shows and the balance beside it. */
     void onXp(String line, long balance, long now) {
         minerefinehud.mine.XpRate.parse(line).ifPresent(gain -> xpRate.observe(gain, balance, now));
+    }
+
+    /** Any action bar line: the first blocks of a run show their gains with no balance beside them. */
+    void onTokens(String line, long now) {
+        tokenRate.observeTokens(line, now);
     }
 
     /** The action bar's balance of the mine being mined. */
@@ -238,13 +244,16 @@ final class ExtrasClient {
         double perHour = minePerHour(mine);
         ExtrasHud.Xp xp = config.showXp && xpRate.any()
                 ? new ExtrasHud.Xp(xpPerHour(), xpRate.session()) : null;
+        ExtrasHud.Tokens tokens = config.showTokens && tokenRate.any()
+                ? new ExtrasHud.Tokens(tokensPerHour(), tokenRate.session()) : null;
         return ExtrasHud.miningPanel(new ExtrasHud.Mining(mine, balance, perHour, miningRate.session(mine),
-                miningRate.miningMs(), ExtrasHud.etas(progress, mine, perHour)), xp);
+                miningRate.miningMs(), ExtrasHud.etas(progress, mine, perHour)), xp, tokens);
     }
 
     /** The figures shown are held for a few seconds, so the panel is calm; the rates behind them are live. */
     private final minerefinehud.mine.HeldRate heldMine = new minerefinehud.mine.HeldRate();
     private final minerefinehud.mine.HeldRate heldXp = new minerefinehud.mine.HeldRate();
+    private final minerefinehud.mine.HeldRate heldTokens = new minerefinehud.mine.HeldRate();
 
     private double minePerHour(String mine) {
         long now = System.currentTimeMillis();
@@ -255,10 +264,18 @@ final class ExtrasClient {
     }
 
     private double xpPerHour() {
+        return overTime(heldXp, xpRate);
+    }
+
+    private double tokensPerHour() {
+        return overTime(heldTokens, tokenRate);
+    }
+
+    private double overTime(minerefinehud.mine.HeldRate held, minerefinehud.mine.XpRate rate) {
         long now = System.currentTimeMillis();
         // Counted over time, not line by line: with "Rate over" off it is the last minute.
-        return heldXp.get(now, config.mineRateSeconds + "|" + config.mineRateBlocks,
-                () -> xpRate.perHourOver(config.mineRateSeconds > 0 ? config.mineRateSeconds * 1000L : 60_000L, now));
+        return held.get(now, config.mineRateSeconds + "|" + config.mineRateBlocks,
+                () -> rate.perHourOver(config.mineRateSeconds > 0 ? config.mineRateSeconds * 1000L : 60_000L, now));
     }
 
     /** The mine being measured, to look its balance up. */
@@ -313,8 +330,10 @@ final class ExtrasClient {
     void resetMiningRate() {
         miningRate.reset();
         xpRate.reset();
+        tokenRate.reset();
         heldMine.reset();
         heldXp.reset();
+        heldTokens.reset();
     }
 
     void resetDropSession() {
@@ -339,6 +358,11 @@ final class ExtrasClient {
                 + Math.round(xpRate.session()) + " this session, mining "
                 + (xpRate.mining(now) ? "now" : "stopped") : "no EXP line read yet"));
         out.addAll(xpRate.recent());
+        double tokensPerHour = tokensPerHour();
+        out.add("token rate: " + (tokenRate.any() ? (Double.isNaN(tokensPerHour) ? "measuring"
+                : String.format(java.util.Locale.ROOT, "%.2f/h", tokensPerHour))
+                + String.format(java.util.Locale.ROOT, ", +%.3f this session", tokenRate.session())
+                : "no Tokens line read yet"));
         out.add("stats: " + config.statsData.stats.size() + " read "
                 + (config.statsData.readAt > 0 ? ExtrasHud.ago(now - config.statsData.readAt) : "never")
                 + ", auto " + statsPoller.describe() + ", title \"" + config.statsTitle + "\"");

@@ -1233,6 +1233,8 @@ public final class MinerefineHudClient implements ClientModInitializer {
             return;
         }
 
+        extras.onTokens(text, System.currentTimeMillis());
+
         Optional<ActionBarReader.Reading> reading = ActionBarReader.read(text);
         if (reading.isEmpty()) {
             return;

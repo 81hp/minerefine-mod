@@ -163,6 +163,33 @@ public class MinerefineClientGameTest implements FabricClientGameTest {
                 context.clickScreenButton("Christmas");
                 context.waitTick();
                 context.takeScreenshot("minerefine-hud-settings-christmas");
+                // Tokens per hour, switched on with the real buttons and fed the server's own lines, the
+                // first without a balance. Read off the screenshots: the panel in the game, then the tab.
+                context.clickScreenButton("Extras");
+                context.waitTick();
+                context.clickScreenButton("Mining per hour: OFF");
+                context.clickScreenButton("EXP/h: OFF");
+                context.clickScreenButton("Tokens/h: OFF");
+                context.waitTick();
+                context.takeScreenshot("minerefine-hud-settings-extras");
+                context.runOnClient(client -> Compat.setScreen(client, null));
+                for (String line : List.of("+8,023 EXP   +2.24 Coins   +0.012 Tokens",
+                        "+112,344 EXP   +31.36 Coins   +0.156 Tokens  |  84.6B[block/calcite]",
+                        "+160,492 EXP   +44.80 Coins   +0.228 Tokens  |  84.65B[block/calcite]")) {
+                    server.runCommand("title @a actionbar \"" + line + "\"");
+                    context.waitFor(client -> ActionBarHook.last().equals(line), 100);
+                    context.waitTicks(20);
+                }
+                context.takeScreenshot("minerefine-hud-tokens-per-hour");
+                context.getInput().pressKey(GLFW.GLFW_KEY_F6);
+                context.waitForScreen(HudPositionScreen.class);
+                context.clickScreenButton("Settings...");
+                context.waitForScreen(SettingsScreen.class);
+                context.clickScreenButton("Extras");
+                context.waitTick();
+                context.clickScreenButton("Mining per hour: ON");
+                context.clickScreenButton("EXP/h: ON");
+                context.clickScreenButton("Tokens/h: ON");
                 context.clickScreenButton("General");
                 context.waitTick();
 

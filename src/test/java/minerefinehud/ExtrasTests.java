@@ -44,6 +44,7 @@ public final class ExtrasTests {
         outposts();
         outpostSchedule();
         xp();
+        tokens();
         turretLevels();
 
         System.out.println();
@@ -599,6 +600,85 @@ public final class ExtrasTests {
                 ExtrasHud.miningPanel(mine, new ExtrasHud.Xp(Double.NaN, 0.0)).size() == plain.size());
         yes("xp panel: the sample has the row", minerefinehud.hud.SamplePanels.mining().stream()
                 .anyMatch(l -> l.text().startsWith("EXP")));
+    }
+
+    /** "+0.182 Tokens" on the action bar, with and without a balance behind it. */
+    private static void tokens() {
+        eq("tokens: from the player's screenshot, no balance", 0.182,
+                XpRate.parseTokens("+101,921 EXP   +40.8 Coins   +0.182 Tokens").orElse(-1));
+        eq("tokens: with a balance, as logged", 0.228, XpRate.parseTokens(
+                "+160,492 EXP   +44.80 Coins   +0.228 Tokens  |  84.65B\u200c\u200c[block/calcite]").orElse(-1));
+        eq("tokens: colour codes", 1.5, XpRate.parseTokens("§b+9 EXP §6+1.5 Tokens").orElse(-1));
+        eq("tokens: thousands", 1_234.5, XpRate.parseTokens("+1,234.5 Tokens").orElse(-1));
+        eq("tokens: a single one", 1.0, XpRate.parseTokens("+1 Token").orElse(-1));
+        for (String none : new String[] { null, "", "+101,921 EXP   +40.8 Coins", "48.77B[block/calcite]", "Tokens",
+                "1,080/1,080 \u2764        30,720 \u26e8        2,041 \u26cf", "+0.000 Tokens", "20 Tokens" }) {
+            yes("tokens: none in " + none, XpRate.parseTokens(none).isEmpty());
+        }
+
+        // The player's log of 10 Nov 2026: the first line of a run without its balance, balance-only
+        // repeats, and a run that starts again.
+        long t = 1_000_000L;
+        XpRate r = new XpRate();
+        String[] lines = { "+112,344 EXP   +31.36 Coins   +0.156 Tokens  |  84.6B\u200c\u200c[block/calcite]",
+                "1,080/1,080 \u2764        30,720 \u26e8        2,041 \u26cf",
+                "+112,344 EXP   +31.36 Coins   +0.156 Tokens  |  84.65B\u200c\u200c[block/calcite]",
+                "+160,492 EXP   +44.80 Coins   +0.228 Tokens  |  84.65B\u200c\u200c[block/calcite]",
+                "+8,023 EXP   +2.24 Coins   +0.012 Tokens",
+                "+8,023 EXP   +2.24 Coins   +0.012 Tokens  |  84.7B\u200c\u200c[block/calcite]",
+                "+16,046 EXP   +4.48 Coins   +0.024 Tokens  |  84.7B\u200c\u200c[block/calcite]" };
+        for (int i = 0; i < lines.length; i++) {
+            r.observeTokens(lines[i], t + i * 500L);
+        }
+        near("tokens: each run's highest value once", 0.228 + 0.024, r.session());
+        near("tokens: per hour over the time they took", (0.072 + 0.024) * 3_600.0 / 3.0,
+                r.perHourOver(60_000L, t + 3_000L));
+        r.observeTokens("+20 Tokens", t + 3_500L);
+        r.observeTokens("+500 EXP", t + 3_600L);
+        near("tokens: a reward without EXP is not mined, nor EXP without tokens", 0.252, r.session());
+
+        // Three decimals: two single blocks both read 0.012, told apart by the EXP that fell.
+        XpRate same = new XpRate();
+        same.observeTokens("+8,300 EXP  +0.012 Tokens", t);
+        same.observeTokens("+8,023 EXP  +0.012 Tokens", t + 1_000L);
+        near("tokens: a new run with the same tokens counts", 0.024, same.session());
+        // And a run whose first line already shows more than the run before ended on.
+        same.observeTokens("+7,900 EXP  +0.020 Tokens", t + 2_000L);
+        near("tokens: a new run that starts higher counts in full", 0.044, same.session());
+        // More EXP with the tokens not yet a thousandth further is not a new run.
+        same.observeTokens("+8,100 EXP  +0.020 Tokens", t + 3_000L);
+        near("tokens: a rise too small to show adds nothing", 0.044, same.session());
+        same.observeTokens("+8,300 EXP  +0.021 Tokens", t + 4_000L);
+        near("tokens: and is counted once it shows", 0.045, same.session());
+        same.reset();
+        yes("tokens: reset", !same.any() && Double.isNaN(same.perHourOver(60_000L, t + 4_000L)));
+
+        var mine = new ExtrasHud.Mining("Shale", OptionalLong.of(36_420_000_000L), 1_250_000_000.0,
+                4_510_000_000.0, 3L * 3_600_000L, List.of(new ExtrasHud.Eta("Total left", 60_000L)));
+        var xp = new ExtrasHud.Xp(1_200_000.0, 4_100_000.0);
+        var off = ExtrasHud.miningPanel(mine, xp);
+        var on = ExtrasHud.miningPanel(mine, xp, new ExtrasHud.Tokens(270.5, 12.4));
+        eq("tokens panel: one row more", off.size() + 1, on.size());
+        eq("tokens panel: under the EXP row", "Tokens +12.4  270.5/h", on.get(4).text());
+        yes("tokens panel: over the times", on.get(3).text().startsWith("EXP") && on.get(5).text().equals("AT THIS RATE"));
+        eq("tokens panel: without the EXP row", "Tokens +0.18  4.32/h",
+                ExtrasHud.miningPanel(mine, null, new ExtrasHud.Tokens(4.321, 0.182)).get(3).text());
+        eq("tokens panel: no rate yet", "Tokens +0.01  \u2026/h",
+                ExtrasHud.miningPanel(mine, null, new ExtrasHud.Tokens(Double.NaN, 0.012)).get(3).text());
+        eq("tokens panel: thousands", "Tokens +1.2k  2.5k/h",
+                ExtrasHud.miningPanel(mine, null, new ExtrasHud.Tokens(2_500.0, 1_200.0)).get(3).text());
+        eq("tokens panel: nothing earned yet adds no row", off,
+                ExtrasHud.miningPanel(mine, xp, new ExtrasHud.Tokens(Double.NaN, 0.0)));
+        var unknown = new ExtrasHud.Mining("", OptionalLong.empty(), Double.NaN, 0.0, 0L, List.of());
+        eq("tokens panel: shown before the mine is known", List.of("Mining", "Tokens +0.18  \u2026/h"),
+                ExtrasHud.miningPanel(unknown, null, new ExtrasHud.Tokens(Double.NaN, 0.182)).stream()
+                        .map(HudModel.Line::text).toList());
+        eq("tokens panel: nothing at all yet", "start mining to measure",
+                ExtrasHud.miningPanel(unknown, null, null).get(1).text());
+    }
+
+    private static void near(String what, double expected, double actual) {
+        yes(what + " (" + actual + ")", Math.abs(expected - actual) < 1e-6);
     }
 
     private static void outposts() {

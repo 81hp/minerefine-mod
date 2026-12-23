@@ -29,6 +29,10 @@ import java.util.regex.Pattern;
  * how long it took. The rate is what came in over a window of time ({@link #perHourOver}), like
  * {@link MiningRate}, not line by line, so a burst of lines cannot inflate it.
  *
+ * The "+0.182 Tokens" on the same line climb and start over together with the EXP, so tokens per hour
+ * are measured by a second one of these. Tokens are shown to three decimals, too few to tell two
+ * blocks apart, so there the EXP beside them says when a new run started ({@link #observeTokens}).
+ *
  * No Minecraft types; times are epoch milliseconds from the caller.
  */
 public final class XpRate {
@@ -40,8 +44,8 @@ public final class XpRate {
     /** Blocks kept for sure, whatever the window. */
     public static final int MAX_BLOCKS = 100;
 
-    private static final Pattern GAIN = Pattern.compile(
-            "(?<![\\p{L}\\p{N}])\\+\\s*(?<num>[0-9][0-9,]*(?:\\.[0-9]+)?)\\s*(?<suffix>[KMBTQkmbtq])?\\s*EXP\\b");
+    private static final Pattern GAIN = gain("EXP");
+    private static final Pattern TOKENS = gain("Tokens?");
     private static final Pattern FORMATTING = Pattern.compile("[§&][0-9A-Fa-fK-Ok-oRr]");
 
     /** Longest time window a rate can be asked over, in milliseconds. */
@@ -62,6 +66,8 @@ public final class XpRate {
     private final Deque<Block> blocks = new ArrayDeque<>();
     /** The number on the latest line that counted, to tell a rise from a new run. */
     private double lastGain;
+    /** What told the runs apart on that line: the EXP, or the number itself. */
+    private double lastRun;
     private long lastLineAt = -1L;
     private long lastGainAt = -1L;
     private double session;
@@ -70,10 +76,25 @@ public final class XpRate {
 
     /** The EXP a bar line shows, "+140,732 EXP" as 140732, or empty when it shows none. */
     public static OptionalDouble parse(String line) {
+        return parse(line, GAIN);
+    }
+
+    /** The tokens a bar line shows, "+0.182 Tokens" as 0.182, or empty when it shows none. */
+    public static OptionalDouble parseTokens(String line) {
+        return parse(line, TOKENS);
+    }
+
+    /** "+140,732 EXP": a signed number, maybe with a suffix, and then the word. */
+    private static Pattern gain(String word) {
+        return Pattern.compile("(?<![\\p{L}\\p{N}])\\+\\s*(?<num>[0-9][0-9,]*(?:\\.[0-9]+)?)"
+                + "\\s*(?<suffix>[KMBTQkmbtq])?\\s*" + word + "\\b");
+    }
+
+    private static OptionalDouble parse(String line, Pattern gain) {
         if (line == null || line.isBlank()) {
             return OptionalDouble.empty();
         }
-        Matcher m = GAIN.matcher(FORMATTING.matcher(line).replaceAll(""));
+        Matcher m = gain.matcher(FORMATTING.matcher(line).replaceAll(""));
         if (!m.find()) {
             return OptionalDouble.empty();
         }
@@ -115,6 +136,27 @@ public final class XpRate {
      * @param balance the balance on the same line, only kept for /mrhud debug
      */
     public void observe(double gain, long balance, long now) {
+        observe(gain, gain, balance, now);
+    }
+
+    /**
+     * The tokens on a mining line, their runs told apart by the EXP beside them. A line with tokens
+     * and no EXP is not a block mined (a reward, say) and is not counted.
+     */
+    public void observeTokens(String line, long now) {
+        OptionalDouble tokens = parseTokens(line);
+        OptionalDouble exp = parse(line);
+        if (tokens.isPresent() && exp.isPresent()) {
+            observe(tokens.getAsDouble(), exp.getAsDouble(), 0L, now);
+        }
+    }
+
+    /**
+     * One line, its runs told apart by a number that need not be the gain itself.
+     *
+     * @param run the number that climbs through a run and falls when a new one starts
+     */
+    private void observe(double gain, double run, long balance, long now) {
         if (Double.isNaN(gain) || gain <= 0.0) {
             return;
         }
@@ -124,13 +166,16 @@ public final class XpRate {
         // The same number again is no new EXP, whatever the balance did: the bar sends the new
         // balance and the new EXP of a block on two separate lines. After a break it is a new
         // starting line like any other, so it is not swallowed and the rate gets its baseline.
-        if (wasMining && gain == lastGain) {
+        boolean newRun = run < lastRun;
+        if (wasMining && gain == lastGain && !newRun) {
+            lastRun = run;
             note(now, gain, balance, false);
             return;
         }
         // Rising on the run before: only the rise is new. Anything else starts a run, counted in full.
-        double credit = wasMining && gain > lastGain ? gain - lastGain : gain;
+        double credit = wasMining && gain > lastGain && !newRun ? gain - lastGain : gain;
         lastGain = gain;
+        lastRun = run;
         linesCounted++;
         note(now, gain, balance, true);
         session += credit;
@@ -184,7 +229,7 @@ public final class XpRate {
         return MiningRate.windowRate(blocks, windowMs, now);
     }
 
-    /** EXP counted since joining or the last reset. */
+    /** Counted since the game started or the last reset. */
     public double session() {
         return session;
     }
@@ -202,6 +247,7 @@ public final class XpRate {
     public void reset() {
         blocks.clear();
         lastGain = 0.0;
+        lastRun = 0.0;
         lastLineAt = -1L;
         lastGainAt = -1L;
         session = 0.0;
